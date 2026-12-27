@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Debug build only. The app restricts HTTP to the simulator origin
+         entered by the user and the fixed USB loopback ports. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

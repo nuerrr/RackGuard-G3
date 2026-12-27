@@ -1,0 +1,28 @@
+user rack01
+topic write datacenter/rack_01/telemetry
+topic readwrite datacenter/rack_01/status
+topic read datacenter/rack_01/cmd
+
+user rack02
+topic write datacenter/rack_02/telemetry
+topic readwrite datacenter/rack_02/status
+topic read datacenter/rack_02/cmd
+
+user power01
+topic write datacenter/power/telemetry
+topic readwrite datacenter/power/status
+topic read datacenter/power/cmd
+
+user room01
+topic write datacenter/room/telemetry
+topic readwrite datacenter/room/status
+topic read datacenter/room/cmd
+
+user backend
+topic read datacenter/+/telemetry
+topic read datacenter/+/status
+topic write datacenter/+/cmd
+topic read datacenter/central/cmd
+
+user admin
+topic readwrite datacenter/#

@@ -1,0 +1,5 @@
+.env
+.env.*
+mosquitto/passwd
+grafana/
+**/__pycache__/

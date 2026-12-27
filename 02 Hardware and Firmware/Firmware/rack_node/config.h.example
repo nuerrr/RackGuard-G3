@@ -1,0 +1,45 @@
+#pragma once
+// ---- network ----
+#define WIFI_SSID        "CHANGE_ME"
+#define WIFI_PASSWORD    "CHANGE_ME"
+#define MQTT_HOST        "CHANGE_ME"      // laptop running Docker
+#define MQTT_PORT        1883
+#define MQTT_USER        "rack01"
+#define MQTT_PASS        "CHANGE_ME"
+// ---- identity: the only lines that change for Rack 2 ----
+#define NODE_ID          "RACK-01"
+#define TOPIC_BASE       "datacenter/rack_01"
+// ---- sensors (results of steps 1.3 and 1.4) ----
+#define INA_HEATER_ADDR  0x40    // INA219 A: heater branch (IT load)
+#define INA_FAN_ADDR     0x41    // INA219 B: fan branch (A0 pad bridged)
+#define DS_EXHAUST_IDX   0       // DS18B20 index of the exhaust-air sensor
+#define DS_LOAD_IDX      1       // DS18B20 index of the sensor on the heater plate
+// ---- control ----
+#define T_LOW_C          24.0f   // at or below: fan at minimum speed
+#define T_HIGH_C         27.0f   // our threshold (upper end of the ASHRAE recommended range): protection starts
+#define T_RESET_C        25.0f   // back to normal only below this (hysteresis)
+#define T_EXHAUST_MAX_C 45.0f  // provisional prototype cutoff; confirm with supervised tests
+#define HEATER_LEASE_MS 15000
+#define HEATER_MAINS_MAX 30
+#define T_LOAD_MAX_C     80.0f   // heater plate limit: heater cut (90 C thermal fuse is the hardware backup)
+#define FAN_MIN_DUTY     30      // % - lowest speed at which your fan still turns (step 1.5)
+#define FAN_FAIL_RPM     200     // primary below this = not turning
+#define BACKUP_OK_RPM    500     // backup must reach this to count as working
+#define FAIL_WINDOWS     2       // consecutive 1 s windows needed to confirm a fan fault
+#define SPINUP_MS        3000    // ignore RPM this long after a fan is started
+#define RECOVERY_S       30      // healthy seconds in RECOVERY before NORMAL
+#define HEATER_MAX       80      // % - no command can set the heater above this (set from step 1.6; the fuse and 90 C cutoff stay as hardware backup)
+#define WORKLOAD_SWING   15      // % - simulated server work varies the heat load by this much
+#define RELAY_ACTIVE_LOW true    // result of step 1.7
+#define PWM_INVERTED     true    // the NPN stage inverts the fan PWM (step 1.5)
+// ---- sound baseline ----
+#define FAN_BLADES       7       // count the blades on your fan: blade-pass frequency = RPM / 60 x blades
+#define SOUND_DEV_DB     6.0f    // level difference from the learned baseline that counts as abnormal
+#define SOUND_HF_DEV_DB  6.0f    // rise of 2-7 kHz energy above the baseline that counts as abnormal
+#define SOUND_HOLD_S     10      // seconds it must last
+// ---- timing ----
+#define CONTROL_MS       1000
+#define PUBLISH_MS       10000
+#define BUFFER_SIZE      360     // compact records kept while offline: 360 x 10 s = 1 h (32 bytes each, about 12 kB of RAM)
+
+#define TOPIC(leaf) TOPIC_BASE "/" leaf

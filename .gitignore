@@ -1,0 +1,62 @@
+# Bundled Windows tools and app installers are release assets.
+/03 Software/RackGuard-Team/deps/
+/03 Software/RackGuard-Team/native/
+/03 Software/RackGuard-Team/runtime/
+*.apk
+*.aab
+*.zip
+*.exe
+*.msi
+
+# Private board, server and phone settings. Track only templates.
+.env
+.env.*
+!.env.example
+*.env
+*.local
+*.local.*
+local.properties
+config.h
+config.local.h
+secrets.h
+credentials*.json
+service-account*.json
+firebase-admin*.json
+firebase-defines.json
+firebase.xml
+google-services.json
+GoogleService-Info.plist
+key.properties
+passwd
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.cer
+
+# Local sessions, generated outputs and developer tools
+data/
+*.sqlite*
+*.db
+*.log
+*.py[cod]
+__pycache__/
+.pytest_cache/
+.venv/
+build/
+debug-output/
+.dart_tool/
+.gradle/
+.kotlin/
+.idea/
+.vscode/
+node_modules/
+.DS_Store
+Thumbs.db
+*.mp4
+*.mov
+*.mkv
+*.webm

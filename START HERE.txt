@@ -1,0 +1,66 @@
+RACKGUARD TEAM PROJECT  |  1.5.1  |  UPDATE 3
+
+Use this folder for future edits, testing and sharing.
+
+RUN THE PHONE DEMO
+1. Install 04 Demo > RackGuard-1.5.1.apk on Android.
+2. Plug in the phone with a USB data cable. Enable USB debugging and tap
+   Allow on the phone when Android asks to authorize this laptop.
+3. Run 04 Demo > Start USB Simulator.cmd. Keep that window open.
+4. On the phone, select Simulation and switch Wi-Fi simulator off.
+   Enter the NOC_LEAD code from the laptop in Simulator access code.
+5. Tap Reports > Open Grafana. The dashboard opens with Viewer access.
+   Use this same shortcut in the Wi-Fi simulator or Live via USB.
+   If you just updated, restart the laptop launcher and sign in again.
+6. Open RackGuard Simulator Controls.cmd in 04 Demo to try faults.
+   Press 2 for the Rack 2 fan fault. On Home, acknowledge it and wait for
+   the operator name. Press 1 to recover. Open Alerts > Alert history.
+   Press Ctrl+C in the simulator window to stop.
+
+PHONE CHECKS
+Capture Settings (1.5.1), Equipment > Cooling (solid Full cooling),
+Equipment > Rack 2 (five-minute forecast) and Home during fault 2
+before acknowledgement. Allow a few minutes for fresh predictions.
+Keep login codes, passwords and private settings off camera.
+
+LIVE HARDWARE
+Choose one laptop before sharing network settings. Keep the project at
+the same location on that laptop. Use its actual private adapter IPv4 and
+the Hardware MQTT port it prints. Give each owner only her own login.
+Read LIVE AND CONNECTIONS.md for the original Room Sensor adapter option.
+Demo Heat and Cost Test can turn on physical heaters. Keep them closed
+during simulation. Use only after supervised hardware commissioning.
+
+WI-FI REHEARSAL
+Connect the phone and laptop to the same trusted private network.
+Open 04 Demo > Start RackGuard Wi-Fi Demo.cmd. If more than one address
+appears, select the laptop address on the network the phone is using.
+In the app choose Simulation, enable Wi-Fi simulator, and enter the laptop
+IPv4 address and NOC code from the Windows window. A guest network can
+block device-to-device traffic. Use the USB simulator if the network blocks it.
+
+The Windows runtime is included. A new laptop needs Android Platform Tools
+for the USB demo. Put adb on PATH or install it in the standard Android SDK
+location. https://developer.android.com/tools/releases/platform-tools
+
+For a Windows-only simulation, open 03 Software > RackGuard-Team >
+START-SIMULATION.cmd. For working hardware, read 01 Project Documents >
+LIVE AND CONNECTIONS.md before using Start Live USB.cmd.
+
+WHERE TO EDIT
+- 03 Software > mobile has the Flutter Android source. After changing the
+  app, rebuild and replace the APK in 04 Demo before sharing the update.
+- 03 Software > RackGuard-Team > rackguard has the backend and test code.
+- 02 Hardware and Firmware > Firmware has the rack, cooling and Room Sensor
+  board source. Keep private board configs in a separate build copy.
+- 01 Project Documents and 02 Hardware and Firmware contain the current
+  scope, build documentation, wiring diagrams and notes.
+
+SEND THE PROJECT
+Double-click Make Team ZIP.cmd anytime. It creates or refreshes
+RackGuard-Team.zip beside this folder. Send that one ZIP. The recipient
+extracts it and opens START HERE.txt.
+
+The launchers save session data and sign-in settings in Windows Local
+AppData. Make Team ZIP also leaves out local build caches and credentials.
+Keep private Telegram, Firebase and device settings outside this folder.

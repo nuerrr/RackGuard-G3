@@ -1,0 +1,35 @@
+#include <ESP8266WiFi.h>
+#include <ESP8266WebServer.h>
+#include <PubSubClient.h>
+
+/* Room node (G3): the G2 STM32 + ESP8266, joined to the same Wi-Fi as the racks.
+   Fill in the values marked CHANGE before uploading. Do not commit the real passwords. */
+
+/* ---------- Network Mode ---------- */
+#define NET_MODE_AP     1               // G2: the ESP8266 made its own Wi-Fi (laptop joined it)
+#define NET_MODE_STA    2               // G3: the ESP8266 joins the project router, like the ESP32 nodes
+#define NET_MODE        NET_MODE_STA
+
+/* ---------- Wi-Fi (STA mode, G3) ---------- */
+#define WIFI_SSID       "CHANGE_ME"
+#define WIFI_PASS       "CHANGE_ME"
+
+/* ---------- Wi-Fi Access Point (AP mode, G2 only) ---------- */
+#define AP_SSID         "CHANGE_ME"
+#define AP_PASSWORD     "CHANGE_ME"          // at least 8 characters
+
+/* ---------- MQTT Broker ---------- */
+#define MQTT_HOST       "CHANGE_ME"        // CHANGE: the laptop's IP on the router (same as in the rack config.h)
+#define MQTT_PORT       1883
+#define DEVICE_ID       "ROOM-01"
+#define MQTT_USER       "room01"
+#define MQTT_PASS       "CHANGE_ME" // the password given to room01 in mosquitto passwd
+
+/* ---------- MQTT Topics ---------- */
+#define TOPIC_TELEMETRY "datacenter/room/telemetry"
+#define TOPIC_STATUS    "datacenter/room/status"
+#define TOPIC_CMD       "datacenter/room/cmd"
+
+/* ---------- MQTT ---------- */
+WiFiClient   net;
+PubSubClient mqtt(net);

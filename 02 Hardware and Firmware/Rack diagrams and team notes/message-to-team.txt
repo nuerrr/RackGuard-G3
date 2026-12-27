@@ -1,0 +1,11 @@
+Hi team, attached is today's RackGuard update (RackGuard-team-update.zip). Unzip it over your rackguard folder; it only replaces the changed files, and your config.h and backend.env stay as they are.
+
+- The cooling node code now runs on the ESP8266 NodeMCU + PCF8574 (it still builds for ESP32). Wiring is in the header of power_node.ino.
+- The 3-wire fan speed circuit is in docs/drawings (AC fan + rack fan). The INA219 now sits before the TIP122, so it measures the real 12 V draw.
+- Every INA219 now averages 128 samples, so the heater power is read correctly under PWM.
+- A standby AC fan gets a 2 s start kick at 100 % when it switches on.
+- The energy test (three_way_test.py) now covers both racks and all 4 fans, runs without ice, and prints FULL_COOLING_W.
+- Shopping list (prices + where to buy): https://claude.ai/artifact/4X2NUzU5TLiS5Vba4sJ6jd
+- What changed and the hardware checklist: https://claude.ai/artifact/L46che4uuxY7nRKkdwpHcq
+
+The energy measurement is not confirmed yet. First hardware checks, on one fan channel before wiring all 6 fans: ESP8266 boot test, fan voltage at 100 % (expected about 9-10 V), lowest stable fan speed, TIP122 temperature, and the heater reading at 0 / 50 / 100 %.

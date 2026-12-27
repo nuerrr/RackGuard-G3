@@ -1,0 +1,2 @@
+-r ../backend/rules/requirements.txt
+-r ../backend/predict/requirements.txt

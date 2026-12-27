@@ -1,0 +1,2594 @@
+{
+  "title": "RackGuard G3",
+  "uid": "datacenter-monitor",
+  "schemaVersion": 39,
+  "version": 8,
+  "refresh": "5s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "tags": [
+    "rackguard"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "rack",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "influxdb"
+        },
+        "multi": true,
+        "includeAll": true,
+        "refresh": 1,
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"serverroom\", tag: \"node\", predicate: (r) => r._measurement == \"telemetry\" and r.node =~ /^rack_/, start: -30d)",
+        "definition": "rack nodes",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": "rack_[0-9]+"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Current rack status",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 30,
+      "type": "stat",
+      "title": "Rack 1",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\n\nfrom(bucket: \"serverroom\") |> range(start: -1h)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == \"rack_01\" and r._field == \"online\") |> last()\n  |> map(fn: (r) => ({r with _value:\n       if r._value == 0 or r._time <= date.sub(d: 60s, from: now()) then 0\n       else if r._time <= date.sub(d: 30s, from: now()) then 2 else 1}))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Offline",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Online",
+                  "color": "green"
+                },
+                "2": {
+                  "text": "Stale",
+                  "color": "orange"
+                }
+              }
+            }
+          ],
+          "noValue": "No recent signal"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "maxPerRow": 4,
+      "description": "Heartbeat stale after 30 s. A disconnect or 60 s of silence means offline."
+    },
+    {
+      "id": 31,
+      "type": "stat",
+      "title": "Rack 2",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\n\nfrom(bucket: \"serverroom\") |> range(start: -1h)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == \"rack_02\" and r._field == \"online\") |> last()\n  |> map(fn: (r) => ({r with _value:\n       if r._value == 0 or r._time <= date.sub(d: 60s, from: now()) then 0\n       else if r._time <= date.sub(d: 30s, from: now()) then 2 else 1}))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Offline",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Online",
+                  "color": "green"
+                },
+                "2": {
+                  "text": "Stale",
+                  "color": "orange"
+                }
+              }
+            }
+          ],
+          "noValue": "No recent signal"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "maxPerRow": 4,
+      "description": "Heartbeat stale after 30 s. A disconnect or 60 s of silence means offline."
+    },
+    {
+      "id": 32,
+      "type": "stat",
+      "title": "Cooling node",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\n\nfrom(bucket: \"serverroom\") |> range(start: -1h)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == \"power\" and r._field == \"online\") |> last()\n  |> map(fn: (r) => ({r with _value:\n       if r._value == 0 or r._time <= date.sub(d: 60s, from: now()) then 0\n       else if r._time <= date.sub(d: 30s, from: now()) then 2 else 1}))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Offline",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Online",
+                  "color": "green"
+                },
+                "2": {
+                  "text": "Stale",
+                  "color": "orange"
+                }
+              }
+            }
+          ],
+          "noValue": "No recent signal"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "maxPerRow": 4,
+      "description": "Heartbeat stale after 30 s. A disconnect or 60 s of silence means offline."
+    },
+    {
+      "id": 33,
+      "type": "stat",
+      "title": "Room node",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\n\nfrom(bucket: \"serverroom\") |> range(start: -1h)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == \"room\" and r._field == \"online\") |> last()\n  |> map(fn: (r) => ({r with _value:\n       if r._value == 0 or r._time <= date.sub(d: 150s, from: now()) then 0\n       else if r._time <= date.sub(d: 85s, from: now()) then 2 else 1}))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Offline",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Online",
+                  "color": "green"
+                },
+                "2": {
+                  "text": "Stale",
+                  "color": "orange"
+                }
+              }
+            }
+          ],
+          "noValue": "No recent signal"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "maxPerRow": 4,
+      "description": "Heartbeat stale after 85 s. A disconnect or 150 s of silence means offline."
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Inlet ${rack}",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"inlet_c\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "decimals": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 25
+              },
+              {
+                "color": "red",
+                "value": 27
+              }
+            ]
+          },
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 4,
+      "description": "Only readings from an online node received in the past 30 seconds are shown."
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "State ${rack}",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 6,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"state\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NORMAL",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "FAILOVER",
+                  "color": "orange",
+                  "index": 1
+                },
+                "2": {
+                  "text": "DEGRADED",
+                  "color": "red",
+                  "index": 2
+                },
+                "3": {
+                  "text": "RECOVERY",
+                  "color": "blue",
+                  "index": 3
+                }
+              }
+            }
+          ],
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 4,
+      "description": "Only readings from an online node received in the past 30 seconds are shown."
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Primary fan speed ${rack}",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 6,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"fan_rpm\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "rotrpm",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 200
+              }
+            ]
+          },
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 4,
+      "description": "Only readings from an online node received in the past 30 seconds are shown."
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Doors and backup relay ${rack}",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 6,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"door_front\" or r._field == \"door_rear\" or r._field == \"backup_on\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Closed / Off",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Open / On",
+                  "color": "orange",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 4,
+      "description": "The relay reports the backup command. Check the measured backup RPM to confirm rotation."
+    },
+    {
+      "id": 6,
+      "type": "row",
+      "title": "Cooling",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Inlet, exhaust and heater-plate temperature",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"inlet_c\" or r._field == \"outlet_c\" or r._field == \"load_c\"))\n  |> filter(fn: (r) => r.node =~ /^(${rack:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 27
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Fan speed",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 19,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"fan_rpm\" or r._field == \"backup_rpm\" or r._field == \"fan_pwm\"))\n  |> filter(fn: (r) => r.node =~ /^(${rack:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "rotrpm"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*fan_pwm.*"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "type": "row",
+      "title": "Energy",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Power: IT (heater) vs cooling (fans)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"heater_w\" or r._field == \"fan_w\" or r._field == \"supply_w\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt",
+          "custom": {
+            "stacking": {
+              "mode": "normal"
+            },
+            "fillOpacity": 30
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Energy and energy saved today",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "comparison = from(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"comparison_seconds\")\n  |> group() |> sort(columns: [\"_time\"]) |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\nfrom(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and\n       (r._field == \"it_wh\" or r._field == \"cooling_wh\" or r._field == \"saved_wh\"))\n  |> filter(fn: (r) => r._field != \"saved_wh\" or\n       (exists comparison._value and comparison._value > 0.0 and r._time == comparison._time))\n  |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watth",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "IT and cooling energy for the Cairo calendar day. Signed savings appear only when automatic operation has measured baseline coverage."
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Model energy ratio",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 28,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"energy_ratio\" and r._field == \"ratio\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "(Heater Wh + rack-fan Wh + supply-fan Wh) / heater Wh. Calculated over the same valid intervals since the rules service started or the day changed."
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Shared cooling duty and rack inlets",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and ((r.node == \"power\" and r._field == \"supply_pwm\") or r._field == \"inlet_c\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*supply_pwm.*"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Optional fan-law reference",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"ac_affinity\" and (r._field == \"predicted_w\" or r._field == \"measured_w\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "type": "row",
+      "title": "AC units",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "AC state",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 4,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"power\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"ac_state\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Off",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Running, not cooling",
+                  "color": "orange",
+                  "index": 1
+                },
+                "2": {
+                  "text": "Cooling",
+                  "color": "green",
+                  "index": 2
+                }
+              }
+            }
+          ],
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Only readings from an online node received in the past 30 seconds are shown."
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Mains",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 45,
+        "w": 4,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"power\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"mains_ok\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Mains lost (simulated)",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "OK",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Only readings from an online node received in the past 30 seconds are shown."
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Supply and return air",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 45,
+        "w": 8,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"supply_c\" or r._field == \"return_c\" or r._field == \"delta_c\"))\n  |> filter(fn: (r) => r.node == \"power\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 19,
+      "type": "state-timeline",
+      "title": "AC units (duty / standby / fault)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 45,
+        "w": 8,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and r.node == \"power\" and (r._field == \"ac1_on\" or r._field == \"ac2_on\" or r._field == \"ac1_alarm\" or r._field == \"ac2_alarm\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Off",
+                  "color": "text",
+                  "index": 0
+                },
+                "1": {
+                  "text": "On",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Relative acoustics",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 21,
+      "type": "bargauge",
+      "title": "Sound spectrum ${rack}",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 52,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"band_63\" or r._field == \"band_125\" or r._field == \"band_250\" or r._field == \"band_500\" or r._field == \"band_1k\" or r._field == \"band_2k\" or r._field == \"band_4k\" or r._field == \"band_8k\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dB",
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "vertical",
+        "displayMode": "gradient"
+      },
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 4,
+      "description": "Only readings from an online node received in the past 30 seconds are shown."
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Fan tone vs expected",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 59,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"tone_hz\" or r._field == \"tone_expected_hz\"))\n  |> filter(fn: (r) => r.node =~ /^(${rack:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "hertz"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Relative deviation from fan-speed baseline",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 59,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"sound_dev_db\" or r._field == \"hf_dev_db\"))\n  |> filter(fn: (r) => r.node =~ /^(${rack:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dB",
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 6
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 24,
+      "type": "row",
+      "title": "Room and system",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 66,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Room temperature and humidity",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 67,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"temperature_c\" or r._field == \"humidity_pct\"))\n  |> filter(fn: (r) => r.node == \"room\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 26,
+      "type": "state-timeline",
+      "title": "Node connection history",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 67,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"status\" and r._field == \"online\")"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Offline",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Online",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "Buffered records and rejected commands",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 67,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"stale_cmds\" or r._field == \"buf_count\" or r._field == \"buf_dropped\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 28,
+      "type": "table",
+      "title": "Event log",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 74,
+        "w": 14,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: -24h)\n  |> filter(fn: (r) => r._measurement == \"events\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> keep(columns: [\"_time\", \"node\", \"rule\", \"message\", \"active\"])\n  |> group()\n  |> sort(columns: [\"_time\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 29,
+      "type": "table",
+      "title": "Action log",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 74,
+        "w": 10,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"actions\")\n  |> keep(columns: [\"_time\", \"by\", \"_value\"])\n  |> group()\n  |> sort(columns: [\"_time\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 34,
+      "type": "stat",
+      "title": "Main entrance",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 83,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"room\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -85s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -85s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"door_open\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Closed",
+                  "color": "green"
+                },
+                "1": {
+                  "text": "Open",
+                  "color": "orange"
+                }
+              }
+            }
+          ],
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": ""
+    },
+    {
+      "id": 35,
+      "type": "stat",
+      "title": "Shared cooling RPM",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 83,
+        "w": 9,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"power\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"ac1_rpm\" or r._field == \"ac2_rpm\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "rotrpm",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 200
+              }
+            ]
+          },
+          "noValue": "No live data",
+          "displayName": "${__field.labels._field}"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "maxPerRow": 4,
+      "description": ""
+    },
+    {
+      "id": 36,
+      "type": "stat",
+      "title": "Acoustic condition ${rack}",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 83,
+        "w": 9,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"sound_abnormal\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Normal",
+                  "color": "green"
+                },
+                "1": {
+                  "text": "Inspect fan",
+                  "color": "orange"
+                }
+              }
+            }
+          ],
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "",
+      "repeat": "rack"
+    },
+    {
+      "id": 37,
+      "type": "table",
+      "title": "Active alerts",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 87,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\nfrom(bucket: \"serverroom\")\n  |> range(start: -120s)\n  |> filter(fn: (r) => r._measurement == \"active_alert\" and (r.rule =~ /:predict_/ or r._time >= date.sub(d: 15s, from: now())))\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.active)\n  |> group(columns: [\"node\", \"rule\"]) |> sort(columns: [\"_time\"], desc: true) |> limit(n: 1)\n  |> filter(fn: (r) => r.active == 1)\n  |> keep(columns: [\"_time\", \"node\", \"rule\", \"message\"])\n  |> group()\n  |> sort(columns: [\"_time\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "description": ""
+    },
+    {
+      "id": 38,
+      "type": "timeseries",
+      "title": "Cooling unit electrical power",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 93,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"ac1_w\" or r._field == \"ac2_w\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt",
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": ""
+    },
+    {
+      "id": 39,
+      "type": "timeseries",
+      "title": "Total measured power",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 93,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"energy_ratio\" and (r._field == \"it_w\" or r._field == \"cooling_w\" or r._field == \"total_w\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt",
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": ""
+    },
+    {
+      "id": 40,
+      "type": "timeseries",
+      "title": "Relative sound and high-frequency energy",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 100,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"sound_db\" or r._field == \"hf_db\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dB",
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": ""
+    },
+    {
+      "id": 41,
+      "type": "timeseries",
+      "title": "Rack inlet humidity",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 100,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"hum\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": ""
+    },
+    {
+      "id": 42,
+      "type": "stat",
+      "title": "Energy by measured branch",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 107,
+        "w": 24,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: today())\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and\n     ((r.node =~ /^rack_/ and (r._field == \"heater_w\" or r._field == \"fan_w\")) or\n      (r.node == \"power\" and (r._field == \"ac1_w\" or r._field == \"ac2_w\"))))\n  |> elapsed(unit: 1s)\n  |> filter(fn: (r) => r.elapsed > 0 and r.elapsed <= 25)\n  |> map(fn: (r) => ({r with _value: r._value * float(v: r.elapsed) / 3600.0}))\n  |> sum()"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watth",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Wh per branch since midnight, from live power samples up to 25 seconds apart. Gaps are excluded."
+    },
+    {
+      "id": 50,
+      "title": "Operating cost",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 112,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 51,
+      "title": "Total energy cost today",
+      "type": "stat",
+      "description": "Estimated from measured Wh and the configured tariff.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 113,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyEGP",
+          "noValue": "Awaiting data",
+          "decimals": 4
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"cost_egp\")\n  |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 52,
+      "title": "Cooling cost today",
+      "type": "stat",
+      "description": "Cooling Wh × tariff.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 113,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyEGP",
+          "noValue": "Awaiting data",
+          "decimals": 4
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"cooling_cost_egp\")\n  |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 53,
+      "title": "Savings today",
+      "type": "stat",
+      "description": "Signed difference over comparable automatic-mode intervals.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 113,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyEGP",
+          "noValue": "Awaiting comparison",
+          "decimals": 4
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "comparison = from(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"comparison_seconds\")\n  |> group() |> sort(columns: [\"_time\"]) |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\nfrom(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"saved_egp\")\n  |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()\n  |> filter(fn: (r) => exists comparison._value and comparison._value > 0.0 and r._time == comparison._time)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 54,
+      "title": "Projected 30-day savings",
+      "type": "stat",
+      "description": "Extrapolated from measured comparable coverage. Requires at least 15 minutes.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 113,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyEGP",
+          "noValue": "Awaiting comparison",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "comparison = from(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"comparison_seconds\")\n  |> group() |> sort(columns: [\"_time\"]) |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\nfrom(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"saved_egp_month\")\n  |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()\n  |> filter(fn: (r) => exists comparison._value and comparison._value >= 900.0 and r._time == comparison._time)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 55,
+      "title": "Cooling energy savings",
+      "type": "stat",
+      "description": "Signed comparison with the measured fixed-high baseline.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 117,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "Awaiting comparison",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "comparison = from(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"comparison_seconds\")\n  |> group() |> sort(columns: [\"_time\"]) |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\nfrom(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"saved_pct\")\n  |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()\n  |> filter(fn: (r) => exists comparison._value and comparison._value > 0.0 and r._time == comparison._time)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 56,
+      "title": "Fixed-high cooling cost",
+      "type": "stat",
+      "description": "Expected baseline cost over the same automatic-mode intervals.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 117,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyEGP",
+          "noValue": "Awaiting comparison",
+          "decimals": 4
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "comparison = from(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"comparison_seconds\")\n  |> group() |> sort(columns: [\"_time\"]) |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\nfrom(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"baseline_cost_egp\")\n  |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()\n  |> filter(fn: (r) => exists comparison._value and comparison._value > 0.0 and r._time == comparison._time)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 57,
+      "title": "Automatic cooling cost",
+      "type": "stat",
+      "description": "Measured cost over the fixed-high comparison coverage.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 117,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyEGP",
+          "noValue": "Awaiting comparison",
+          "decimals": 4
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "comparison = from(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"comparison_seconds\")\n  |> group() |> sort(columns: [\"_time\"]) |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\nfrom(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"comparison_cooling_cost_egp\")\n  |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()\n  |> filter(fn: (r) => exists comparison._value and comparison._value > 0.0 and r._time == comparison._time)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 58,
+      "title": "Coverage compared",
+      "type": "stat",
+      "description": "Intervals with fresh measurements and automatic control.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 117,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "h",
+          "noValue": "Awaiting data",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"comparison_hours\")\n  |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 59,
+      "title": "Cooling unit measured run hours today",
+      "type": "bargauge",
+      "description": "Accumulated by the rules service for the Cairo calendar day using measured fan speed during covered intervals.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 121,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "h",
+          "noValue": "Awaiting data"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"serverroom\") |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and (r._field == \"ac1_runtime_h\" or r._field == \"ac2_runtime_h\"))\n  |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"]) |> last()",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 60,
+      "title": "Predictions",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 126,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 61,
+      "title": "Minutes to 27 °C ${rack}",
+      "type": "stat",
+      "description": "Inlet temperature trend. Advisory only.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 127,
+        "w": 12,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "noValue": "Awaiting data",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "No rising trend",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 5,
+                "color": "orange"
+              },
+              {
+                "value": 15,
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\") |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\npredictions = from(bucket: \"serverroom\") |> range(start: -120s)\n  |> filter(fn: (r) => r._measurement == \"predictions\" and r.node == node)\nfresh = predictions\n  |> filter(fn: (r) => r._field == \"fresh\") |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\npredictions\n  |> filter(fn: (r) => r._field == \"eta_overheat_min\") |> last()\n  |> filter(fn: (r) => exists online._value and online._value == 1 and\n       exists fresh._value and fresh._value == 1 and r._time == fresh._time)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 2
+    },
+    {
+      "id": 62,
+      "title": "Primary fan health ${rack}",
+      "type": "gauge",
+      "description": "Measured RPM as a percentage of the rack's learned value at comparable duty.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 131,
+        "w": 12,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "Awaiting data",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "Learning / no baseline",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 90,
+                "color": "green"
+              }
+            ]
+          },
+          "min": 70,
+          "max": 110
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\") |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\npredictions = from(bucket: \"serverroom\") |> range(start: -120s)\n  |> filter(fn: (r) => r._measurement == \"predictions\" and r.node == node)\nfresh = predictions\n  |> filter(fn: (r) => r._field == \"fresh\") |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\npredictions\n  |> filter(fn: (r) => r._field == \"fan_health_pct\") |> last()\n  |> filter(fn: (r) => exists online._value and online._value == 1 and\n       exists fresh._value and fresh._value == 1 and r._time == fresh._time)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 2
+    },
+    {
+      "id": 63,
+      "title": "Minutes to acoustic warning ${rack}",
+      "type": "stat",
+      "description": "Relative 2–7 kHz energy against the learned fan-speed baseline.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 136,
+        "w": 12,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "noValue": "Awaiting data",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "No rising trend",
+                  "color": "gray"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\") |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\npredictions = from(bucket: \"serverroom\") |> range(start: -120s)\n  |> filter(fn: (r) => r._measurement == \"predictions\" and r.node == node)\nfresh = predictions\n  |> filter(fn: (r) => r._field == \"fresh\") |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\npredictions\n  |> filter(fn: (r) => r._field == \"eta_noise_min\") |> last()\n  |> filter(fn: (r) => exists online._value and online._value == 1 and\n       exists fresh._value and fresh._value == 1 and r._time == fresh._time)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 2
+    },
+    {
+      "id": 64,
+      "title": "Isolation Forest anomaly score",
+      "type": "timeseries",
+      "description": "Models are learned independently per rack. The advisory score threshold is 0.68.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 140,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Awaiting data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 0.68,
+                "color": "orange"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"serverroom\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"predictions\" and r._field == \"anomaly_score\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {}
+    },
+    {
+      "id": 65,
+      "title": "Cooling ΔT and minutes to loss of capacity",
+      "type": "timeseries",
+      "description": "Compared at similar fan duty and unit lineup.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 140,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "noValue": "Awaiting data"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/eta_ac_weak_min/"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "m"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"serverroom\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.node == \"power\" and\n      ((r._measurement == \"telemetry\" and r._field == \"delta_c\") or\n       (r._measurement == \"predictions\" and r._field == \"eta_ac_weak_min\" and r._value >= 0.0)))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {}
+    },
+    {
+      "id": 66,
+      "title": "Warning lead time",
+      "type": "table",
+      "description": "Observed threshold crossing time minus advisory time. A forecast can expire without a measured crossing.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 147,
+        "w": 24,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Awaiting data"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"serverroom\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"predictions\" and exists r.kind)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group() |> keep(columns: [\"_time\",\"node\",\"kind\",\"lead_time_min\",\"not_reached\"])\n  |> sort(columns: [\"_time\"], desc: true)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {}
+    }
+  ],
+  "description": "Server-room prototype. Current tiles require recent telemetry and an online node. Historicals include timed backfill."
+}

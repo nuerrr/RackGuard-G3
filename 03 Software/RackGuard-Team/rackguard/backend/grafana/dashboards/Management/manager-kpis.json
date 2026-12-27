@@ -1,0 +1,1178 @@
+{
+  "title": "RackGuard · Manager KPIs",
+  "uid": "rackguard-manager",
+  "description": "This period against the previous one: availability, time in range, incidents, response and repair times, cost, energy ratio.",
+  "schemaVersion": 39,
+  "version": 3,
+  "refresh": "1m",
+  "time": {
+    "from": "now/M",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "tags": [
+    "rackguard",
+    "role"
+  ],
+  "editable": true,
+  "templating": {
+    "list": [
+      {
+        "name": "rack",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "influxdb"
+        },
+        "multi": true,
+        "includeAll": true,
+        "refresh": 1,
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"serverroom\", tag: \"node\", predicate: (r) => r._measurement == \"telemetry\" and r.node =~ /^rack_/, start: -30d)",
+        "definition": "rack nodes",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": "rack_[0-9]+"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "text",
+      "title": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 18,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**This period and the previous period of equal length** · Select the monitored interval. Missing device minutes lower availability. Thermal compliance needs readings from both racks every minute. The model energy ratio is (heater + fan energy) ÷ heater energy. Costs require a tariff and savings require a measured baseline."
+      },
+      "id": 1
+    },
+    {
+      "type": "stat",
+      "title": "Now",
+      "description": "Open critical and warning alerts. The central rules snapshot must be less than 15 seconds old. Use data age to check device freshness.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"array\"\nsnapshot = from(bucket: \"serverroom\")\n  |> range(start: -15s)\n  |> filter(fn: (r) => r._measurement == \"rules_health\" and r._field == \"open_alerts\")\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\nforecasts = from(bucket: \"serverroom\")\n  |> range(start: -120s)\n  |> filter(fn: (r) => r._measurement == \"active_alert\" and r._field == \"active\" and r.rule =~ /:predict_/)\n  |> last()\n  |> filter(fn: (r) => r._value == 1 and (not exists r.severity or r.severity != \"info\"))\n  |> group() |> count() |> map(fn: (r) => ({_value: r._value}))\nunion(tables: [forecasts, array.from(rows: [{_value: 0}])])\n  |> group() |> sum()\n  |> filter(fn: (r) => exists snapshot._value)\n  |> map(fn: (r) => ({_value: r._value + snapshot._value}))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "suffix: open alerts",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "No open alerts",
+                  "color": "green",
+                  "index": 0
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "id": 2
+    },
+    {
+      "type": "stat",
+      "title": "Availability (all nodes)",
+      "description": "Share of expected device minutes online across Rack 1, Rack 2, cooling and room. The last status in each complete minute counts. Missing minutes count as unavailable. A period without any reports shows no data.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "periodStart = v.timeRangeStart\nperiodStop = v.timeRangeStop\n// Count full minutes aligned to this selection. Ignore a trailing partial minute.\nminutes = (int(v: periodStop) - int(v: periodStart)) / int(v: 1m)\noffset = duration(v: int(v: periodStart) % int(v: 1m))\nstopAt = if minutes > 0 then time(v: int(v: periodStart) + minutes * int(v: 1m)) else periodStop\nfrom(bucket: \"serverroom\")\n  |> range(start: periodStart, stop: stopAt)\n  |> filter(fn: (r) => r._measurement == \"status\" and r._field == \"online\" and\n       (r.node == \"rack_01\" or r.node == \"rack_02\" or r.node == \"power\" or r.node == \"room\"))\n  |> aggregateWindow(every: 1m, offset: offset, fn: last, createEmpty: false)\n  |> group() |> sum()\n  |> filter(fn: (r) => minutes > 0)\n  |> map(fn: (r) => ({_value: 100.0 * float(v: r._value) / float(v: 4 * minutes)}))"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\n\nperiodStart = date.sub(d: duration(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)), from: v.timeRangeStart)\nperiodStop = v.timeRangeStart\n// Count full minutes aligned to this selection. Ignore a trailing partial minute.\nminutes = (int(v: periodStop) - int(v: periodStart)) / int(v: 1m)\noffset = duration(v: int(v: periodStart) % int(v: 1m))\nstopAt = if minutes > 0 then time(v: int(v: periodStart) + minutes * int(v: 1m)) else periodStop\nfrom(bucket: \"serverroom\")\n  |> range(start: periodStart, stop: stopAt)\n  |> filter(fn: (r) => r._measurement == \"status\" and r._field == \"online\" and\n       (r.node == \"rack_01\" or r.node == \"rack_02\" or r.node == \"power\" or r.node == \"room\"))\n  |> aggregateWindow(every: 1m, offset: offset, fn: last, createEmpty: false)\n  |> group() |> sum()\n  |> filter(fn: (r) => minutes > 0)\n  |> map(fn: (r) => ({_value: 100.0 * float(v: r._value) / float(v: 4 * minutes)}))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "percent",
+          "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 99
+              },
+              {
+                "color": "green",
+                "value": 99.9
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "This period"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Previous period"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "id": 3
+    },
+    {
+      "type": "stat",
+      "title": "Time with every rack inlet ≤ 27 °C",
+      "description": "Share of complete minutes when neither rack exceeded 27 °C. Both racks must report inlet temperature in every complete minute of the selected period. Buffered samples are excluded.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "periodStart = v.timeRangeStart\nperiodStop = v.timeRangeStop\n// Count full minutes aligned to this selection. Ignore a trailing partial minute.\nminutes = (int(v: periodStop) - int(v: periodStart)) / int(v: 1m)\noffset = duration(v: int(v: periodStart) % int(v: 1m))\nstopAt = if minutes > 0 then time(v: int(v: periodStart) + minutes * int(v: 1m)) else periodStop\nfrom(bucket: \"serverroom\")\n  |> range(start: periodStart, stop: stopAt)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r._field == \"inlet_c\" and\n       (r.node == \"rack_01\" or r.node == \"rack_02\"))\n  |> aggregateWindow(every: 1m, offset: offset, fn: max, createEmpty: false)\n  |> group() |> pivot(rowKey: [\"_time\"], columnKey: [\"node\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.rack_01 and exists r.rack_02)\n  |> reduce(identity: {observed: 0, compliant: 0}, fn: (r, accumulator) => ({\n       observed: accumulator.observed + 1,\n       compliant: accumulator.compliant + (if r.rack_01 <= 27.0 and r.rack_02 <= 27.0 then 1 else 0)\n     }))\n  |> filter(fn: (r) => minutes > 0 and r.observed == minutes)\n  |> map(fn: (r) => ({_value: 100.0 * float(v: r.compliant) / float(v: minutes)}))"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\n\nperiodStart = date.sub(d: duration(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)), from: v.timeRangeStart)\nperiodStop = v.timeRangeStart\n// Count full minutes aligned to this selection. Ignore a trailing partial minute.\nminutes = (int(v: periodStop) - int(v: periodStart)) / int(v: 1m)\noffset = duration(v: int(v: periodStart) % int(v: 1m))\nstopAt = if minutes > 0 then time(v: int(v: periodStart) + minutes * int(v: 1m)) else periodStop\nfrom(bucket: \"serverroom\")\n  |> range(start: periodStart, stop: stopAt)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r._field == \"inlet_c\" and\n       (r.node == \"rack_01\" or r.node == \"rack_02\"))\n  |> aggregateWindow(every: 1m, offset: offset, fn: max, createEmpty: false)\n  |> group() |> pivot(rowKey: [\"_time\"], columnKey: [\"node\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.rack_01 and exists r.rack_02)\n  |> reduce(identity: {observed: 0, compliant: 0}, fn: (r, accumulator) => ({\n       observed: accumulator.observed + 1,\n       compliant: accumulator.compliant + (if r.rack_01 <= 27.0 and r.rack_02 <= 27.0 then 1 else 0)\n     }))\n  |> filter(fn: (r) => minutes > 0 and r.observed == minutes)\n  |> map(fn: (r) => ({_value: 100.0 * float(v: r.compliant) / float(v: minutes)}))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Insufficient coverage",
+          "unit": "percent",
+          "decimals": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 95
+              },
+              {
+                "color": "green",
+                "value": 99.5
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "This period"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Previous period"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "id": 4
+    },
+    {
+      "type": "stat",
+      "title": "Incidents (critical + warning)",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"incident\" and r._field == \"duration_s\" and r.severity != \"info\")\n  |> group() |> count()"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\nprevStart = date.sub(d: duration(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)), from: v.timeRangeStart)\nfrom(bucket: \"serverroom\")\n  |> range(start: prevStart, stop: v.timeRangeStart)\n  |> filter(fn: (r) => r._measurement == \"incident\" and r._field == \"duration_s\" and r.severity != \"info\")\n  |> group() |> count()"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "This period"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Previous period"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "id": 5
+    },
+    {
+      "type": "stat",
+      "title": "Critical incidents",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"incident\" and r._field == \"duration_s\" and r.severity == \"critical\")\n  |> group() |> count()"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\nprevStart = date.sub(d: duration(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)), from: v.timeRangeStart)\nfrom(bucket: \"serverroom\")\n  |> range(start: prevStart, stop: v.timeRangeStart)\n  |> filter(fn: (r) => r._measurement == \"incident\" and r._field == \"duration_s\" and r.severity == \"critical\")\n  |> group() |> count()"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "This period"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Previous period"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "id": 6
+    },
+    {
+      "type": "stat",
+      "title": "Mean time to acknowledge",
+      "description": "From the alert to the first ACK.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"incident\" and r._field == \"response_s\" and r.severity != \"info\")\n  |> group() |> mean()"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\nprevStart = date.sub(d: duration(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)), from: v.timeRangeStart)\nfrom(bucket: \"serverroom\")\n  |> range(start: prevStart, stop: v.timeRangeStart)\n  |> filter(fn: (r) => r._measurement == \"incident\" and r._field == \"response_s\" and r.severity != \"info\")\n  |> group() |> mean()"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "s",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "This period"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Previous period"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "id": 7
+    },
+    {
+      "type": "stat",
+      "title": "Mean time to resolve",
+      "description": "From the alert to the condition clearing.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 7,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"incident\" and r._field == \"duration_s\" and r.severity != \"info\")\n  |> group() |> mean()"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\nprevStart = date.sub(d: duration(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)), from: v.timeRangeStart)\nfrom(bucket: \"serverroom\")\n  |> range(start: prevStart, stop: v.timeRangeStart)\n  |> filter(fn: (r) => r._measurement == \"incident\" and r._field == \"duration_s\" and r.severity != \"info\")\n  |> group() |> mean()"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "s",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "This period"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Previous period"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "id": 8
+    },
+    {
+      "type": "stat",
+      "title": "Cooling cost",
+      "description": "Needs PRICE_PER_KWH.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"cooling_cost_egp\")\n  |> group(columns: [\"day\"]) |> last() |> group() |> sum()"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\nprevStart = date.sub(d: duration(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)), from: v.timeRangeStart)\nfrom(bucket: \"serverroom\")\n  |> range(start: prevStart, stop: v.timeRangeStart)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and r._field == \"cooling_cost_egp\")\n  |> group(columns: [\"day\"]) |> last() |> group() |> sum()"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "currencyEGP",
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "This period"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Previous period"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "id": 9
+    },
+    {
+      "type": "stat",
+      "title": "Model energy ratio (not PUE)",
+      "description": "(IT + cooling energy) ÷ IT energy. Lower is better.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 7,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and (r._field == \"it_wh\" or r._field == \"cooling_wh\"))\n  |> group(columns: [\"day\", \"_field\"]) |> last() |> group(columns: [\"_field\"]) |> sum()\n  |> map(fn: (r) => ({_field: r._field, _value: r._value, k: \"all\"})) |> group()\n  |> pivot(rowKey: [\"k\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.it_wh and exists r.cooling_wh and r.it_wh > 0.0)\n  |> map(fn: (r) => ({_value: (r.it_wh + r.cooling_wh) / r.it_wh}))"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\nprevStart = date.sub(d: duration(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)), from: v.timeRangeStart)\nfrom(bucket: \"serverroom\")\n  |> range(start: prevStart, stop: v.timeRangeStart)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and (r._field == \"it_wh\" or r._field == \"cooling_wh\"))\n  |> group(columns: [\"day\", \"_field\"]) |> last() |> group(columns: [\"_field\"]) |> sum()\n  |> map(fn: (r) => ({_field: r._field, _value: r._value, k: \"all\"})) |> group()\n  |> pivot(rowKey: [\"k\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.it_wh and exists r.cooling_wh and r.it_wh > 0.0)\n  |> map(fn: (r) => ({_value: (r.it_wh + r.cooling_wh) / r.it_wh}))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "none",
+          "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1.5
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "This period"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Previous period"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "id": 10
+    },
+    {
+      "type": "barchart",
+      "title": "Incidents by type",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"incident\" and r._field == \"duration_s\" and r.severity != \"info\")\n  |> group(columns: [\"type\"]) |> count()\n  |> map(fn: (r) => ({type: r.type, incidents: r._value}))\n  |> group() |> sort(columns: [\"incidents\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No incidents in this period",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "type",
+        "showValue": "always",
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "id": 11
+    },
+    {
+      "type": "table",
+      "title": "Repeated faults (2 or more times)",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 11,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"incident\" and r._field == \"duration_s\" and r.severity != \"info\")\n  |> group(columns: [\"rule\"]) |> count()\n  |> filter(fn: (r) => r._value >= 2)\n  |> map(fn: (r) => ({fault: r.rule, times: r._value}))\n  |> group() |> sort(columns: [\"times\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No repeated faults"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 12
+    },
+    {
+      "type": "barchart",
+      "title": "Cooling cost and savings per day",
+      "description": "Signed savings require measured comparison time on the same day.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 11,
+        "w": 10,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "daily = from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"energy_today\" and\n       (r._field == \"cooling_cost_egp\" or r._field == \"saved_egp\" or r._field == \"comparison_seconds\"))\n  |> last() |> group(columns: [\"day\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"], desc: true) |> limit(n: 1)\ncost = daily\n  |> filter(fn: (r) => exists r.cooling_cost_egp)\n  |> map(fn: (r) => ({_time: time(v: r.day + \"T12:00:00Z\"), _field: \"cooling_cost_egp\", _value: r.cooling_cost_egp}))\nsaved = daily\n  |> filter(fn: (r) => exists r.saved_egp and exists r.comparison_seconds and r.comparison_seconds > 0.0)\n  |> map(fn: (r) => ({_time: time(v: r.day + \"T12:00:00Z\"), _field: \"saved_egp\", _value: r.saved_egp}))\nunion(tables: [cost, saved])\n  |> group(columns: [\"_field\"]) |> sort(columns: [\"_time\"])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "currencyEGP",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "xTickLabelSpacing": 100,
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "_time",
+            "mode": "outer"
+          }
+        }
+      ],
+      "id": 13
+    },
+    {
+      "type": "table",
+      "title": "Incidents (resolved)",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"incident\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> keep(columns: [\"_time\", \"severity\", \"type\", \"text\", \"response_s\", \"duration_s\", \"escalated\"])\n  |> group() |> sort(columns: [\"_time\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No incidents in this period"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "severity"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {
+                        "text": "CRITICAL",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warning": {
+                        "text": "WARNING",
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "info": {
+                        "text": "INFO",
+                        "color": "blue",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "response_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "duration_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 14
+    },
+    {
+      "type": "table",
+      "title": "Monthly KPI reports sent",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\") |> range(start: -400d)\n  |> filter(fn: (r) => r._measurement == \"kpi_month\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> keep(columns: [\"month\", \"partial\", \"coverage_h\", \"ratio\", \"cooling_cost_egp\", \"saved_egp\", \"in_range_pct\", \"incidents_total\", \"mtta_s\", \"mttr_s\"])\n  |> group() |> sort(columns: [\"month\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No report sent yet (/kpi sends one)"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mtta_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mttr_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "in_range_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cooling_cost_egp"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyEGP"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "saved_egp"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyEGP"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "coverage_h"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "h"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 15
+    }
+  ],
+  "links": [
+    {
+      "title": "Other RackGuard dashboards",
+      "type": "dashboards",
+      "tags": [
+        "rackguard"
+      ],
+      "asDropdown": true
+    }
+  ]
+}

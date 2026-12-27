@@ -1,0 +1,26 @@
+#pragma once
+#define WIFI_SSID      "CHANGE_ME"
+#define WIFI_PASSWORD  "CHANGE_ME"
+#define MQTT_HOST      "CHANGE_ME"
+#define MQTT_PORT      1883
+#define MQTT_USER      "power01"
+#define MQTT_PASS      "CHANGE_ME"
+#define NODE_ID        "POWER-01"
+#define TOPIC_BASE     "datacenter/power"
+#define AC_UNITS       2         // 1 if only AC 1 is fitted
+#define DS_SUPPLY_IDX  0         // DS18B20 index of the supply-air sensor (fan outlets), found in step 6.1
+#define DS_RETURN_IDX  1         // DS18B20 index of the return-air sensor (fan intakes, before the bottle)
+#define AC_ON_RPM      500       // a unit above this = running
+#define AC_DELTA_C     3.0f      // return minus supply at least this = cooling
+#define PWM_INVERTED   true      // NPN stage on each fan's PWM wire, as on the rack node
+#define RELAY_ACTIVE_LOW true    // relay module type (step 1.7)
+#define SUPPLY_MIN_PWM 40        // never slower than this. 3-wire fans in DC mode: find by test (lowest % where both
+                                 // fans still start from stop and show RPM), then add 5-10 %
+#define PWM_FREQ_HZ    25000     // 25 kHz for the DC-mode RC filter; ESP8266 works fine at 25 kHz with analogWriteRange(255)
+#define PCF8574_ADDR   0x20      // ESP8266 build only: PCF8574 = 0x20 (A0-A2 to GND), PCF8574A = 0x38; both are tried
+#define AC_ALARM_ACTIVE_LOW true  // each AC's alarm contact closes to GND on a fault (test switch in the model)
+#define CMD_TIMEOUT_MS 60000     // no command for 60 s = both units on at 100 %
+#define PUBLISH_MS     10000
+#define TOPIC(leaf) TOPIC_BASE "/" leaf
+#define LCD_ENABLED    1         // 16x2 I2C LCD beside the cooling units (0 = no display)
+#define LCD_ADDR       0x27      // 0x3F on some backpacks; both are tried

@@ -1,0 +1,1472 @@
+{
+  "title": "RackGuard · IT Infrastructure (racks, network, capacity)",
+  "uid": "rackguard-it",
+  "description": "Per-rack hardware health for technicians, node connectivity for the network team, rack utilisation for capacity review.",
+  "schemaVersion": 39,
+  "version": 3,
+  "refresh": "30s",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "tags": [
+    "rackguard",
+    "role"
+  ],
+  "editable": true,
+  "templating": {
+    "list": [
+      {
+        "name": "rack",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "influxdb"
+        },
+        "multi": true,
+        "includeAll": true,
+        "refresh": 1,
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"serverroom\", tag: \"node\", predicate: (r) => r._measurement == \"telemetry\" and r.node =~ /^rack_/, start: -30d)",
+        "definition": "rack nodes",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": "rack_[0-9]+"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "text",
+      "title": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 2
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**IT Infrastructure: rack technicians, network, capacity.** Pick a rack at the top (the QR code on a rack door opens this page with that rack; Grafana asks for a login). Capacity items are prompts for review: nothing is switched off automatically."
+      },
+      "id": 1
+    },
+    {
+      "type": "row",
+      "title": "Rack hardware (technician)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 2,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 2
+    },
+    {
+      "type": "table",
+      "title": "Rack hardware alerts",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 24,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\nfrom(bucket: \"serverroom\")\n  |> range(start: -120s)\n  |> filter(fn: (r) => r._measurement == \"active_alert\" and (r.rule =~ /:predict_/ or r._time >= date.sub(d: 15s, from: now())) and r.rule =~ /^rack_[0-9]+:(fan|sound|sensor|degraded|door)$/)\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.active)\n  |> group(columns: [\"node\", \"rule\"]) |> sort(columns: [\"_time\"], desc: true) |> limit(n: 1)\n  |> filter(fn: (r) => r.active == 1)\n  |> map(fn: (r) => ({r with severity: if exists r.severity then r.severity else \"warning\",\n                       team: if exists r.team then r.team else \"NOC operations, Facilities (HVAC)\",\n                       acked_by: if exists r.acked_by and r.acked_by != \"\" then r.acked_by else \"not acknowledged\",\n                       age_s: if exists r.age_s then r.age_s else 0.0}))\n  |> keep(columns: [\"severity\", \"node\", \"message\", \"team\", \"acked_by\", \"age_s\"])\n  |> group()\n  |> sort(columns: [\"age_s\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No open alerts"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "severity"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {
+                        "text": "CRITICAL",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warning": {
+                        "text": "WARNING",
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "info": {
+                        "text": "INFO",
+                        "color": "blue",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "age_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "acked_by"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "not acknowledged": {
+                        "text": "NOT ACKNOWLEDGED",
+                        "color": "red",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "age_s"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "open for"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "acked_by"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "acknowledged by"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "team"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "team in charge"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 3
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "State ${rack}",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 6,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"state\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NORMAL",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "FAILOVER",
+                  "color": "orange",
+                  "index": 1
+                },
+                "2": {
+                  "text": "DEGRADED",
+                  "color": "red",
+                  "index": 2
+                },
+                "3": {
+                  "text": "RECOVERY",
+                  "color": "blue",
+                  "index": 3
+                }
+              }
+            }
+          ],
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 4,
+      "description": "Only readings from an online node received in the past 30 seconds are shown."
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Primary fan speed ${rack}",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 6,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"fan_rpm\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "rotrpm",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 200
+              }
+            ]
+          },
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 4,
+      "description": "Only readings from an online node received in the past 30 seconds are shown."
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Doors and backup relay ${rack}",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 6,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"door_front\" or r._field == \"door_rear\" or r._field == \"backup_on\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Closed / Off",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Open / On",
+                  "color": "orange",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 4,
+      "description": "The relay reports the backup command. Check the measured backup RPM to confirm rotation."
+    },
+    {
+      "id": 7,
+      "title": "Primary fan health ${rack}",
+      "type": "gauge",
+      "description": "Measured RPM as a percentage of the rack's learned value at comparable duty.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "Awaiting data",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "Learning / no baseline",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 90,
+                "color": "green"
+              }
+            ]
+          },
+          "min": 70,
+          "max": 110
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\") |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\npredictions = from(bucket: \"serverroom\") |> range(start: -120s)\n  |> filter(fn: (r) => r._measurement == \"predictions\" and r.node == node)\nfresh = predictions\n  |> filter(fn: (r) => r._field == \"fresh\") |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\npredictions\n  |> filter(fn: (r) => r._field == \"fan_health_pct\") |> last()\n  |> filter(fn: (r) => exists online._value and online._value == 1 and\n       exists fresh._value and fresh._value == 1 and r._time == fresh._time)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 2
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Acoustic condition ${rack}",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"sound_abnormal\"))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Normal",
+                  "color": "green"
+                },
+                "1": {
+                  "text": "Inspect fan",
+                  "color": "orange"
+                }
+              }
+            }
+          ],
+          "noValue": "No live data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "",
+      "repeat": "rack"
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Inlet, exhaust and heater-plate temperature",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"inlet_c\" or r._field == \"outlet_c\" or r._field == \"load_c\"))\n  |> filter(fn: (r) => r.node =~ /^(${rack:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 27
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Fan speed",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"fan_rpm\" or r._field == \"backup_rpm\" or r._field == \"fan_pwm\"))\n  |> filter(fn: (r) => r.node =~ /^(${rack:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "rotrpm"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*fan_pwm.*"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Relative deviation from fan-speed baseline",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"sound_dev_db\" or r._field == \"hf_dev_db\"))\n  |> filter(fn: (r) => r.node =~ /^(${rack:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dB",
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 6
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "title": "Minutes to acoustic warning ${rack}",
+      "type": "stat",
+      "description": "Relative 2–7 kHz energy against the learned fan-speed baseline.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "noValue": "Awaiting data",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "No rising trend",
+                  "color": "gray"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\") |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\npredictions = from(bucket: \"serverroom\") |> range(start: -120s)\n  |> filter(fn: (r) => r._measurement == \"predictions\" and r.node == node)\nfresh = predictions\n  |> filter(fn: (r) => r._field == \"fresh\") |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\npredictions\n  |> filter(fn: (r) => r._field == \"eta_noise_min\") |> last()\n  |> filter(fn: (r) => exists online._value and online._value == 1 and\n       exists fresh._value and fresh._value == 1 and r._time == fresh._time)",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          }
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "repeat": "rack",
+      "repeatDirection": "h",
+      "maxPerRow": 2
+    },
+    {
+      "type": "row",
+      "title": "Network",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 13
+    },
+    {
+      "type": "table",
+      "title": "Network alerts",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 24,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\nfrom(bucket: \"serverroom\")\n  |> range(start: -120s)\n  |> filter(fn: (r) => r._measurement == \"active_alert\" and (r.rule =~ /:predict_/ or r._time >= date.sub(d: 15s, from: now())) and (r.rule =~ /:offline$/ or r.rule =~ /:clock$/))\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.active)\n  |> group(columns: [\"node\", \"rule\"]) |> sort(columns: [\"_time\"], desc: true) |> limit(n: 1)\n  |> filter(fn: (r) => r.active == 1)\n  |> map(fn: (r) => ({r with severity: if exists r.severity then r.severity else \"warning\",\n                       team: if exists r.team then r.team else \"NOC operations, Facilities (HVAC)\",\n                       acked_by: if exists r.acked_by and r.acked_by != \"\" then r.acked_by else \"not acknowledged\",\n                       age_s: if exists r.age_s then r.age_s else 0.0}))\n  |> keep(columns: [\"severity\", \"node\", \"message\", \"team\", \"acked_by\", \"age_s\"])\n  |> group()\n  |> sort(columns: [\"age_s\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No open alerts"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "severity"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {
+                        "text": "CRITICAL",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warning": {
+                        "text": "WARNING",
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "info": {
+                        "text": "INFO",
+                        "color": "blue",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "age_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "acked_by"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "not acknowledged": {
+                        "text": "NOT ACKNOWLEDGED",
+                        "color": "red",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "age_s"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "open for"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "acked_by"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "acknowledged by"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "team"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "team in charge"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 14
+    },
+    {
+      "type": "timeseries",
+      "title": "Wi-Fi signal (nodes that report it)",
+      "description": "ESP32 nodes send rssi_dbm; a node that does not send it is absent here, not zero. Below -75 dBm expect drops.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r._field == \"rssi_dbm\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with _field: r.node}))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "dBm",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": -75
+              },
+              {
+                "color": "green",
+                "value": -65
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "id": 15
+    },
+    {
+      "id": 16,
+      "type": "state-timeline",
+      "title": "Node connections",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"status\" and r._field == \"online\")"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Offline",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Online",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Buffered records and rejected commands",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 12,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"stale_cmds\" or r._field == \"buf_count\" or r._field == \"buf_dropped\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "bargauge",
+      "title": "Seconds since last heartbeat",
+      "description": "Time since the latest online report. An explicit disconnect immediately shows Offline. Reports become stale at 30 seconds for racks and cooling, or 85 seconds for the room.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 47,
+        "w": 12,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: -24h)\n  |> filter(fn: (r) => r._measurement == \"status\" and r._field == \"online\")\n  |> last()\n  |> map(fn: (r) => ({node: r.node, _value: if r._value == 0 then -1.0 else float(v: int(v: now()) - int(v: r._time)) / 1000000000.0}))\n  |> group(columns: [\"node\"])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No node has reported in 24 h",
+          "unit": "s",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 30
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          },
+          "min": 0,
+          "max": 300,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "Offline",
+                  "color": "red",
+                  "index": 0
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*room.*"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 85
+                    },
+                    {
+                      "color": "red",
+                      "value": 150
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "id": 18
+    },
+    {
+      "type": "row",
+      "title": "Rack Capacity & Utilization",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 19
+    },
+    {
+      "type": "table",
+      "title": "Racks that look underutilised (review CPU and network use)",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 24,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\nfrom(bucket: \"serverroom\")\n  |> range(start: -120s)\n  |> filter(fn: (r) => r._measurement == \"active_alert\" and (r.rule =~ /:predict_/ or r._time >= date.sub(d: 15s, from: now())) and r.rule =~ /:idle$/)\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.active)\n  |> group(columns: [\"node\", \"rule\"]) |> sort(columns: [\"_time\"], desc: true) |> limit(n: 1)\n  |> filter(fn: (r) => r.active == 1)\n  |> map(fn: (r) => ({r with severity: if exists r.severity then r.severity else \"warning\",\n                       team: if exists r.team then r.team else \"NOC operations, Facilities (HVAC)\",\n                       acked_by: if exists r.acked_by and r.acked_by != \"\" then r.acked_by else \"not acknowledged\",\n                       age_s: if exists r.age_s then r.age_s else 0.0}))\n  |> keep(columns: [\"severity\", \"node\", \"message\", \"team\", \"acked_by\", \"age_s\"])\n  |> group()\n  |> sort(columns: [\"age_s\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No rack looks underutilised"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "severity"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {
+                        "text": "CRITICAL",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warning": {
+                        "text": "WARNING",
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "info": {
+                        "text": "INFO",
+                        "color": "blue",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "age_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "acked_by"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "not acknowledged": {
+                        "text": "NOT ACKNOWLEDGED",
+                        "color": "red",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "age_s"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "open for"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "acked_by"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "acknowledged by"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "team"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "team in charge"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 20
+    },
+    {
+      "type": "timeseries",
+      "title": "IT load per rack (heater = server load in the model)",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 14,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node =~ /^rack_/ and r._field == \"heater_w\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with _field: r.node}))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "watt",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {},
+      "id": 21
+    },
+    {
+      "type": "table",
+      "title": "Average and peak IT load per rack (limit 30 W)",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 58,
+        "w": 10,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "base = from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node =~ /^rack_/ and r._field == \"heater_w\")\n  |> group(columns: [\"node\"])\navg = base |> mean() |> map(fn: (r) => ({node: r.node, _field: \"average_w\", _value: r._value}))\npeak = base |> max() |> map(fn: (r) => ({node: r.node, _field: \"peak_w\", _value: r._value}))\nunion(tables: [avg, peak]) |> group(columns: [\"node\"]) |> pivot(rowKey: [\"node\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({r with of_limit_pct: r.peak_w / 30.0 * 100.0})) |> group() |> sort(columns: [\"node\"])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "average_w"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "watt"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "peak_w"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "watt"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "of_limit_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 22
+    }
+  ],
+  "links": [
+    {
+      "title": "Other RackGuard dashboards",
+      "type": "dashboards",
+      "tags": [
+        "rackguard"
+      ],
+      "asDropdown": true
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+RackGuard Android 1.5.1   |   Update 3
+
+Open START HERE.txt in RackGuard Team Project. The APK and Windows launchers
+are in 04 Demo. Use Make Team ZIP.cmd from the project root to share updates.
+
+What is ready
+- The updated predictor estimates inlet temperature five minutes ahead and
+  can warn about a rapid rise during a fan fault. Rack details show the
+  estimate and fan learning progress when the data is fresh.
+- Grafana's Control room folder has the wall display with forecasts, fan
+  speed and active alerts. AI Learning.cmd reports live model progress
+  and lets an operator request relearning or restore a previous model.
+- Update 3 adds both racks to the cooling LCD. The firmware header keeps
+  the INA219 placement shown in ac_channel.png. Confirm the physical build
+  with the cooling owner before powering or flashing. LCD needs a bench test.
+- The app highlights Acknowledge first, then Full cooling. Settings shows
+  1.5.1. Install the matching APK and restart the laptop launcher.
+- The live launcher refreshes its local service code. Keep the chosen laptop
+  and project location stable so it reuses its private device logins.
+- Demo Heat and Cost Test are supervised live tools. Leave both closed for
+  phone rehearsals. Verify guards, fuses, independent cutoff, emergency
+  stop and rack shutdown first. The Cost Test launcher compares fixed-high
+  with smart only. Report the actual trial duration and measured values.
+- Wi-Fi simulation uses the current laptop IPv4 address. USB simulation and
+  live USB still use separate modes and codes.
+- Reports opens Grafana with the paired laptop Viewer in each app
+  session. AC1 and AC2 are inside Cooling. IT, HVAC and Electrical technicians
+  have access to role-appropriate Wi-Fi signal and fan demand diagnostics.
+- The server assigns the role. Home prioritizes active problems, shows fan
+  faults separately from connectivity and gives clear next steps.
+- An active backup requires RPM feedback. A relay alone proves no movement.
+- The app and Grafana share one stack. Rack pages chart measured inlet
+  temperature. Forecast text requires fresh data. Missing comparisons say
+  "Not measured yet". Energy ratio is for the prototype's measured loads.
+- Full cooling is available to operators, shift leads and HVAC. The controller
+  verifies the request against fan speeds. Only HVAC or the shift lead can
+  restore Smart mode. An acknowledgement is separate from repair.
+
+What to record
+- Start the simulator in Normal. Open Equipment and show the baseline.
+- Select 2 in Simulator Controls. Show Rack 2's fault and backup fan RPM.
+  Acknowledge the alert, then select 1 to restore Normal. Open Alert history
+  to show the timeline and result card after the incident resolves.
+- Sign out and use the IT, HVAC and MANAGER codes to show the three Home
+  screens. In Reports, tap Open Grafana. Keep codes and
+  credentials off camera.
+- In the live rehearsal, compare one fresh reading on both screens before
+  testing physical control. The simulator labels its own cooling response.
+  Use the Windows laptop chosen by the team and verify it reaches the
+  hardware's MQTT broker before recording.
+
+What we verified
+- 1.5.1 passed 22 Flutter tests and 103 backend tests. A local browser
+  opened the NOC simulator and live-mode HVAC dashboards with Viewer access.
+  Check both on the physical phone before presenting.
+- Update 3 passed 20 Flutter tests and 98 backend tests. The simulator
+  delivered the forecast and learning progress to the phone API, and all
+  14 Control room queries ran against its test database.
+- 1.4 passed 20 Flutter tests and 82 backend tests. The Wi-Fi simulator
+  passed role sign-in, Grafana Viewer login and the Rack 2 incident lifecycle.
+- Simulated sensors through Windows MQTT, InfluxDB, the API and Grafana.
+- The live backend profile with controlled test messages from four nodes.
+  The API and database agreed. All 119 dashboard queries ran successfully.
+- Simulated Rack 2 fault, acknowledgement, closure, going offline and return.
+- The user confirmed successful NOC sign-in via USB on the Huawei.
+- Simulated cooling feedback, role denials, Smart restoration, and push
+  routing with a mock sender. No real commands or notifications were sent.
+
+What still needs a physical check
+- The original Room Sensor and Telegram worked in an earlier separate setup.
+  The app still needs a physical run with both racks and AC units.
+- Compare live RPM and inlet readings on Android and Grafana. Under authorized
+  supervision, show one control response with before and after RPM and record
+  the elapsed time. Save a real power baseline before quoting any savings.
+- Use Telegram for a closed-app demonstration after testing the actual bot
+  and network. The local APK has no cloud push. Production FCM requires a
+  separately configured build, HTTPS, a compatible phone and a delivery test.
+
+Use Make Team ZIP.cmd and send the resulting RackGuard-Team.zip. It includes
+the APK, current source and runtime. Keep live settings and evidence private.

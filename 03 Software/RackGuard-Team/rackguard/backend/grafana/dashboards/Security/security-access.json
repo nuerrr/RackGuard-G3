@@ -1,0 +1,541 @@
+{
+  "title": "RackGuard · Physical security (doors)",
+  "uid": "rackguard-security",
+  "description": "Which door opened, when, and whether it was out of hours. Not who: no badge reader in the model.",
+  "schemaVersion": 39,
+  "version": 3,
+  "refresh": "30s",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "tags": [
+    "rackguard",
+    "role"
+  ],
+  "editable": true,
+  "templating": {
+    "list": [
+      {
+        "name": "rack",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "influxdb"
+        },
+        "multi": true,
+        "includeAll": true,
+        "refresh": 1,
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"serverroom\", tag: \"node\", predicate: (r) => r._measurement == \"telemetry\" and r.node =~ /^rack_/, start: -30d)",
+        "definition": "rack nodes",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": "rack_[0-9]+"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "text",
+      "title": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 2
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**Physical security.** Reed switches record **which door** opened and **when**, and whether it was outside working hours (Sun–Thu 08:00–18:00). They do **not** identify the person: that needs a badge reader (RFID, optional in the design)."
+      },
+      "id": 1
+    },
+    {
+      "type": "table",
+      "title": "Doors now",
+      "description": "Only online doors with a reading in the past 30 seconds for racks or 85 seconds for the main entrance are shown.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 2,
+        "w": 10,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\n\nrecent = (r) => r.node == \"room\" or r._time > date.sub(d: 30s, from: now())\nonline = from(bucket: \"serverroom\")\n  |> range(start: -85s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r._field == \"online\")\n  |> last() |> filter(fn: (r) => recent(r: r) and r._value == 1)\n  |> group() |> findColumn(fn: (key) => true, column: \"node\")\ndoors = from(bucket: \"serverroom\")\n  |> range(start: -85s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and\n       ((r.node == \"room\" and r._field == \"door_open\") or\n        (r.node =~ /^rack_/ and (r._field == \"door_front\" or r._field == \"door_rear\"))))\n  |> last() |> filter(fn: (r) => recent(r: r) and contains(value: r.node, set: online))\n  |> group(columns: [\"node\"])\nlatest = doors\n  |> keep(columns: [\"node\", \"_time\"]) |> sort(columns: [\"_time\"], desc: true) |> limit(n: 1)\njoin(tables: {doors: doors, latest: latest}, on: [\"node\", \"_time\"])\n  |> map(fn: (r) => ({door: if r.node == \"room\" then \"Main entrance\" else r.node + \" \" + (if r._field == \"door_front\" then \"front\" else \"rear\"),\n       state: float(v: r._value), seen_s_ago: float(v: int(v: now()) - int(v: r._time)) / 1000000000.0}))\n  |> group() |> sort(columns: [\"door\"])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No live door data"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "state"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Closed",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "OPEN",
+                        "color": "orange",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "seen_s_ago"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "displayName",
+                "value": "last data"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 2
+    },
+    {
+      "type": "stat",
+      "title": "Doors opened outside working hours",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 2,
+        "w": 7,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"array\"\nn = from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"alert_log\" and r.type == \"door_out\" and r._field == \"state\" and r._value == \"raised\")\n  |> group() |> count() |> map(fn: (r) => ({_value: r._value}))\nunion(tables: [n, array.from(rows: [{_value: 0}])]) |> sum()"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "id": 3
+    },
+    {
+      "type": "table",
+      "title": "Open access alerts",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 17,
+        "y": 2,
+        "w": 7,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "import \"date\"\nfrom(bucket: \"serverroom\")\n  |> range(start: -120s)\n  |> filter(fn: (r) => r._measurement == \"active_alert\" and (r.rule =~ /:predict_/ or r._time >= date.sub(d: 15s, from: now())) and (r.rule =~ /:door/ or r.rule == \"room:door_open\"))\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.active)\n  |> group(columns: [\"node\", \"rule\"]) |> sort(columns: [\"_time\"], desc: true) |> limit(n: 1)\n  |> filter(fn: (r) => r.active == 1)\n  |> map(fn: (r) => ({r with severity: if exists r.severity then r.severity else \"warning\",\n                       team: if exists r.team then r.team else \"NOC operations, Facilities (HVAC)\",\n                       acked_by: if exists r.acked_by and r.acked_by != \"\" then r.acked_by else \"not acknowledged\",\n                       age_s: if exists r.age_s then r.age_s else 0.0}))\n  |> keep(columns: [\"severity\", \"node\", \"message\", \"team\", \"acked_by\", \"age_s\"])\n  |> group()\n  |> sort(columns: [\"age_s\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No open alerts"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "severity"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {
+                        "text": "CRITICAL",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warning": {
+                        "text": "WARNING",
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "info": {
+                        "text": "INFO",
+                        "color": "blue",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "age_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "acked_by"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "not acknowledged": {
+                        "text": "NOT ACKNOWLEDGED",
+                        "color": "red",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "age_s"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "open for"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "acked_by"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "acknowledged by"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "team"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "team in charge"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 4
+    },
+    {
+      "type": "table",
+      "title": "Door log (opened, closed, left open)",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"events\" and (r.rule == \"door_front\" or r.rule == \"door_rear\" or r.rule == \"door_open\" or r.rule == \"door\"))\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> keep(columns: [\"_time\", \"node\", \"message\"])\n  |> group() |> sort(columns: [\"_time\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No door events in this period"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 5
+    },
+    {
+      "type": "table",
+      "title": "Access alert lifecycle",
+      "description": "Each alert's life: raised, escalated, acknowledged (who, after how long), resolved (repair time).",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 9,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"alert_log\" and (r.type == \"door_out\" or r.type == \"door_open\" or r.type == \"door_event\"))\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> keep(columns: [\"_time\", \"severity\", \"rule\", \"state\", \"by\", \"seconds\", \"recipients\"])\n  |> group() |> sort(columns: [\"_time\"], desc: true)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this period"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "severity"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {
+                        "text": "CRITICAL",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warning": {
+                        "text": "WARNING",
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "info": {
+                        "text": "INFO",
+                        "color": "blue",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "state"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "raised": {
+                        "text": "Raised",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "escalated": {
+                        "text": "Escalated",
+                        "color": "purple",
+                        "index": 1
+                      },
+                      "acknowledged": {
+                        "text": "Acknowledged",
+                        "color": "orange",
+                        "index": 2
+                      },
+                      "resolved": {
+                        "text": "Resolved",
+                        "color": "green",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 6
+    }
+  ],
+  "links": [
+    {
+      "title": "Other RackGuard dashboards",
+      "type": "dashboards",
+      "tags": [
+        "rackguard"
+      ],
+      "asDropdown": true
+    }
+  ]
+}

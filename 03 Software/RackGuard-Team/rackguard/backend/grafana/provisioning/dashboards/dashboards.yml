@@ -1,0 +1,11 @@
+apiVersion: 1
+providers:
+  - name: rackguard
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/dashboards
+      # Sub-folders become Grafana folders: NOC, Critical Facilities, IT Infrastructure, Security, Management.
+      # The full engineering dashboard (data-center-monitor.json) stays in the General folder.
+      # Give each team's Grafana team "Viewer" on its own folder (Scope doc 6.6).
+      foldersFromFilesStructure: true
