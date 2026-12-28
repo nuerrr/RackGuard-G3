@@ -83,6 +83,7 @@ services:
       RACK_NODES: ${RACK_NODES:-rack_01,rack_02}
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      HEARTBEAT_URL: ${HEARTBEAT_URL:-}
       AC_OFF_RPM: "500"
       AC_MODE: "smart"
       PRICE_PER_KWH: ${PRICE_PER_KWH:-0}

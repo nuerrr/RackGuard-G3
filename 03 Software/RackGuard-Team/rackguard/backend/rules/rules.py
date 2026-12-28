@@ -113,6 +113,10 @@ acked = {}                                           # alert key -> who acknowle
 raised_at = {}                                       # alert key -> time it started
 acked_at = {}                                        # alert key -> time it was acknowledged
 alert_kind = {}                                      # alert key -> alert type (routing.TYPES)
+working_on = {}                                      # node -> (until, person, reason): planned work, small alerts wait
+held_back = set()                                    # alert keys not sent because of planned work
+work_lock = threading.RLock()
+last_beat = 0.0
 escalated = set()                                    # alert keys already escalated
 incidents = deque(maxlen=500)                        # finished alerts, for the daily summary when InfluxDB is unreachable
 yesterday_energy = {}                                # energy totals of the previous day, for the daily summary
@@ -316,7 +320,21 @@ def held(key, condition, seconds):
     return time.time() - first_seen[key] >= seconds
 
 
-def alert(key, node, condition, text, resolved_text=None):
+def deliver_alert(key, node, kind, text, prefix=""):
+    roles = routing.recipients(kind)
+    log.warning("ALERT %s %s -> %s", routing.severity(kind), text, ",".join(roles))
+    send_to_roles(kind, text, roles, buttons_for(key), prefix=prefix)
+    if routing.severity(kind) != routing.INFO:
+        email(f"{routing.severity(kind).upper()}: {text}")
+    if routing.severity(kind) == routing.CRITICAL or key.endswith(":fan"):
+        try:
+            ai_jobs.put_nowait((key, node, text))
+        except Full:
+            log.warning("Incident summary queue full")
+    return roles
+
+
+def alert(key, node, condition, text, resolved_text=None, *, backup_speed_confirmed=False):
     """Send each alert once when it starts and once when it clears, to the roles in the routing table."""
     now = time.time()
     if condition and key not in active:
@@ -327,31 +345,39 @@ def alert(key, node, condition, text, resolved_text=None):
         acked.pop(key, None)
         acked_at.pop(key, None)
         escalated.discard(key)
-        roles = routing.recipients(kind)
-        log.warning("ALERT %s %s -> %s", routing.severity(kind), text, ",".join(roles))
-        send_to_roles(kind, text, roles, buttons_for(key))
-        if routing.severity(kind) != routing.INFO:
-            email(f"{routing.severity(kind).upper()}: {text}")
+        with work_lock:
+            planned = working_on.get(node)
+            quiet = (planned is not None and now < planned[0] and routing.severity(kind) != routing.CRITICAL
+                     and (kind in {"door_open", "underutilised"} or backup_speed_confirmed))
+            if quiet:
+                held_back.add(key)
         log_event(key, node, text, True)
-        alert_log(key, "raised", roles)
-        if routing.severity(kind) == routing.CRITICAL or key.endswith(":fan"):
-            try:
-                ai_jobs.put_nowait((key, node, text))
-            except Full:
-                log.warning("Incident summary queue full")
+        alert_log(key, "raised", () if quiet else deliver_alert(key, node, kind, text))
+    elif condition and key.endswith(":fan") and not backup_speed_confirmed:
+        with work_lock:
+            send_now = key in held_back
+            if send_now:
+                held_back.remove(key)
+                active_details[key] = (node, text)
+        if send_now:
+            roles = deliver_alert(key, node, alert_kind[key], text, prefix="BACKUP FAN NOT CONFIRMED")
+            alert_log(key, "notified", roles)
     elif not condition and key in active:
         kind = alert_kind.get(key) or routing.alert_type(key)
-        active.discard(key)
-        active_details.pop(key, None)
+        with work_lock:
+            active.discard(key)
+            active_details.pop(key, None)
+            quiet = key in held_back
+            held_back.discard(key)
         who = acked.pop(key, None)
         start, ack_time = raised_at.pop(key, now), acked_at.pop(key, None)
         done = "Resolved: " + (resolved_text or text.split(". ")[0]) + (f" (acknowledged by {who})" if who else "")
         write(Point("active_alert").tag("node", node).tag("rule", key).field("active", 0).field("message", done))
         roles = routing.recipients(kind)
-        if routing.severity(kind) == routing.INFO:
+        if not quiet and routing.severity(kind) == routing.INFO:
             for chat, _, _ in routing.deliveries(roles, chats(), languages()):
                 telegram(done, chat=chat, silent=True)
-        else:
+        elif not quiet:
             for chat, _, _ in routing.deliveries(roles, chats(), languages()):
                 last_resolved.append((str(chat), key, now))
                 telegram(done + f"\nIt took {routing.fmt_duration(now - start)}. "
@@ -374,10 +400,94 @@ def alert(key, node, condition, text, resolved_text=None):
         escalated.discard(key)
 
 
+MAX_WORK_MIN = 120
+
+
+def node_from(text):
+    """Resolve a configured rack name for maintenance."""
+    name = text.casefold()
+    number = name.removeprefix("rack").removeprefix("_").strip()
+    if not name.startswith("rack") or not number.isascii() or not number.isdigit() or len(number) > 2:
+        return None
+    node = f"rack_{int(number):02d}"
+    return node if node in EXPECTED_RACKS else None
+
+
+def end_work(node, by, *, expires_by=None):
+    """Alerts that are still open after the work are sent now: a forgotten fault must never stay silent."""
+    with work_lock:
+        planned = working_on.get(node)
+        if planned is None or (expires_by is not None and planned[0] > expires_by):
+            return None
+        del working_on[node]
+        left = [(key, text, alert_kind[key]) for key, (owner, text) in sorted(active_details.items())
+                if owner == node and key in held_back]
+        for key, _, _ in left:
+            held_back.remove(key)
+    for key, text, kind in left:
+        roles = deliver_alert(key, node, kind, text, prefix="STILL OPEN AFTER THE WORK")
+        alert_log(key, "notified", roles)
+    log_action(by, f"planned work on {node_label(node)} ended, {len(left)} alerts still open")
+    return f"Work on {node_label(node)} is finished. " + (f"{len(left)} deferred alert(s) still open." if left else "No deferred alerts are still open.")
+
+
+def plan_work(text, by):
+    """/work rack 1 30 changing the fan | /work rack 1 done"""
+    words = text.split()
+    size = 2 if len(words) > 1 and words[0].lower() == "rack" else 1
+    node = node_from(" ".join(words[:size])) if words else None
+    rest = words[size:]
+    if node is None or not rest:
+        with work_lock:
+            windows = sorted(working_on.items())
+        now_on = "; ".join(f"{node_label(n)}: {why} ({who}, until {datetime.fromtimestamp(t, COST_ZONE).strftime('%H:%M')})"
+                           for n, (t, who, why) in windows)
+        return ("Planned work now: " + (now_on or "none") + "\nStart: /work rack 1 30 changing the fan   (30 = minutes)\nFinish: /work rack 1 done")
+    if rest[0].lower() == "done":
+        return end_work(node, by) or f"There is no planned work on {node_label(node)}."
+    if not (rest[0].isascii() and rest[0].isdigit() and len(rest[0]) <= 3 and 1 <= int(rest[0]) <= MAX_WORK_MIN):
+        return f"Write the minutes, 1 to {MAX_WORK_MIN}: /work rack 1 30 changing the fan"
+    until, why = time.time() + 60 * int(rest[0]), " ".join(rest[1:])[:120] or "planned work"
+    with work_lock:
+        working_on[node] = (until, by, why)
+    log_action(by, f"planned work on {node_label(node)} for {rest[0]} min: {why}")
+    return (f"{by} works on {node_label(node)} until {datetime.fromtimestamp(until, COST_ZONE).strftime('%H:%M')}: {why}.\n"
+            "Eligible rack maintenance alerts are recorded quietly. Safety and security alerts still come, and automatic protection stays on.")
+
+
+def check_work(now):
+    with work_lock:
+        expired = [node for node, (until, _, _) in working_on.items() if now >= until]
+    for node in expired:
+        result = end_work(node, "rules", expires_by=now)
+        if result:
+            notify(result)
+
+
+def beat(now):
+    """Dead man's switch: tell an outside service every minute that RackGuard is alive. If this laptop, its power or its
+    internet dies, that service sends the alarm, because RackGuard itself no longer can."""
+    global last_beat
+    url = os.getenv("HEARTBEAT_URL", "").strip()
+    if SIMULATION or ROOM_ONLY or not url.startswith("https://") or now - last_beat < 60:
+        return
+    last_beat = now
+    threading.Thread(target=send_beat, args=(url,), daemon=True).start()
+
+
+def send_beat(url):
+    try:
+        reply = requests.post(url, timeout=5, allow_redirects=False)
+        if not 200 <= reply.status_code < 300:
+            log.warning("The outside heartbeat service did not accept the ping")
+    except requests.RequestException:
+        log.warning("The outside heartbeat service did not answer")
+
+
 def escalate(now):
     """An alert nobody acknowledged in time goes to the next person (Scope doc 6.5, last column)."""
     for key in sorted(active):
-        if key in acked or key in escalated or key not in raised_at:
+        if key in acked or key in escalated or key not in raised_at or key in held_back:
             continue
         kind = alert_kind.get(key) or routing.alert_type(key)
         after, role = routing.escalation(kind)
@@ -455,7 +565,9 @@ def rack_fan_alert(node, name, data, now):
         detail = "Backup fan operation is unconfirmed. Check both fans immediately."
     speed = f" ({primary:.0f} RPM)" if fresh and primary is not None else ""
     text = f"{name} primary fan fault{speed}. {detail}"
-    alert(key, node, True, text)
+    alert(key, node, True, text, backup_speed_confirmed=(
+        fresh and data.get("backup_on") == 1 and data.get("backup_failed") == 0
+        and backup is not None and backup >= BACKUP_OK_RPM))
     # Keep the active view and later escalations current during backup spin-up.
     active_details[key] = (node, text)
 
@@ -542,6 +654,12 @@ def evaluate():
             room_hot = temperature > 27.5 if "room:hot" in active else temperature >= 28.0
             alert("room:hot", "room", room_hot, "Room temperature is at or above 28 °C. Check room ventilation.",
                   resolved_text="Room temperature returned to 27.5 °C or below")
+    humidity = num(room, "humidity_pct") if room and room.get("sensor_ok", 1) == 1 else None
+    sustained_humidity = held("room:humid", humidity is not None and 65 <= humidity <= 100, 300)
+    if humidity is not None and 0 <= humidity <= 100:
+        humid = humidity >= 60 if "room:humid" in active else sustained_humidity
+        alert("room:humid", "room", humid, f"Room humidity is {humidity:.0f}%. Check the cooling units and the door.",
+              resolved_text="Room humidity returned below 60%")
     pw = snap.get("power")
     if pw:
         blowing = supply_turning(pw)
@@ -1504,11 +1622,25 @@ def handover_text():
     lines.append(f"Incidents resolved: {len(done)}")
     for i in done[-8:]:
         lines.append(f"  {i['start']} {i['severity'][0].upper()} {i['text'][:80]}")
-    still = sorted(active)
-    lines.append("Still open: " + (", ".join(still) if still else "none"))
-    waiting = [k for k in still if k not in acked and routing.severity(alert_kind.get(k) or routing.alert_type(k)) != routing.INFO]
-    if waiting:
-        lines.append("Not acknowledged: " + ", ".join(waiting))
+    lines.append("Still open:" if active else "Still open: nothing")
+    for k in sorted(active):
+        lines.append(f"  {active_details.get(k, ('', k))[1].split('. ')[0].rstrip('.')} - " + (f"with {acked[k]}" if k in acked else "NOBODY has taken it"))
+    with work_lock:
+        windows = sorted(working_on.items())
+    for n, (until, who, why) in windows:
+        lines.append(f"Work in progress: {node_label(n)}, {why} ({who}, until {datetime.fromtimestamp(until, COST_ZONE).strftime('%H:%M')})")
+    try:
+        rows = flux_rows(f'from(bucket: {json.dumps(INFLUX_BUCKET)}) |> range(start: -8h) '
+                         '|> filter(fn: (r) => r._measurement == "fix_note") '
+                         '|> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value") '
+                         '|> group() |> sort(columns: ["_time"], desc: true) |> limit(n: 5)')
+        fixes = [(r["rule"], r["_time"].timestamp(), r.get("by", ""), r["note"]) for r in rows if r.get("note")]
+    except Exception:
+        fixes = []
+    if not fixes:
+        fixes = [fix for fix in fix_notes if now - fix[1] < 8 * 3600][-5:]
+    for key, _, who, note in sorted(fixes, key=lambda fix: fix[1]):
+        lines.append(f"Fixed: {node_label(key.split(':')[0])}, {note} ({who})")
     items = service_items()
     if items:
         lines.append("To service: " + "; ".join(items))
@@ -1624,7 +1756,7 @@ HELP = ("/status - racks, AC and active alerts\n/ack <alert> - acknowledge\n/ret
         "/summary - daily summary now\n/kpi - KPI report, month to date (/kpi last = previous month)\n"
         "/mode smart|full|low - AC control mode (low = fixed low speed, for the energy test)\n/whoami - the roles of this chat\n"
         "/handover - shift hand-over summary\n/steps fan - written steps for an alert\n"
-        "/fixed <note> - what solved the last alert\n/rounds - checklist for a walk through the room\n/ask <question> - ask the AI assistant (in a private chat, just type)")
+        "/fixed <note> - what solved the last alert\n/work rack 1 30 <reason> - planned work, small alerts wait\n/rounds - checklist for a walk through the room\n/ask <question> - ask the AI assistant (in a private chat, just type)")
 
 # Who may do what from Telegram. Every chat may /status, /ack and /whoami; the rest needs one of these roles.
 COMMAND_ROLES = {
@@ -1705,9 +1837,9 @@ def handle_telegram_update(update):
             to_bot = telegram_bot_id is not None and sender.get("is_bot") is True and sender.get("id") == telegram_bot_id
             if not command.startswith("/") and not to_bot:
                 return                        # people talking to each other
-            if command.startswith("/") and command not in {"/status", "/whoami", "/handover", "/ask", "/ack", "/steps", "/fixed", "/rounds"}:
+            if command.startswith("/") and command not in {"/status", "/whoami", "/handover", "/ask", "/ack", "/steps", "/fixed", "/rounds", "/work"}:
                 telegram("/status - everything now\n/ask <question> - or just reply to one of my messages\n/steps fan - what to do\n"
-                         "/fixed <note> - what solved the last alert\n/rounds - checklist for a walk\n/handover - for the next shift\n"
+                         "/fixed <note> - what solved the last alert\n/work rack 1 30 <reason> - planned work, no small alerts\n/rounds - checklist for a walk\n/handover - for the next shift\n"
                          "Use the app or an authorized private chat for equipment controls.", chat=chat)
                 return
         if command == "/status":
@@ -1721,6 +1853,12 @@ def handle_telegram_update(update):
             return
         if command == "/steps":
             telegram(procedures.as_text(argument.lower()), chat=chat)
+            return
+        if command == "/work":
+            if not roles & {"NOC", "NOC_LEAD", "TECH"}:
+                telegram("Planned work is available to rack technicians and Operations.", chat=chat)
+                return
+            telegram(plan_work((message.get("text") or "").partition(" ")[2], by), chat=chat)
             return
         if command == "/rounds":
             telegram(rounds_text(), chat=chat)
@@ -1806,6 +1944,8 @@ def main():
     while True:
         try:
             evaluate()
+            check_work(time.time())
+            beat(time.time())
         except Exception:
             log.exception("rule evaluation failed")
         time.sleep(2)

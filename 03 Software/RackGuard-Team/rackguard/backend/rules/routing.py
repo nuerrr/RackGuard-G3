@@ -47,6 +47,8 @@ TYPES = {
                       "No cooling", "لا يوجد تبريد"),
     "room_hot":      (WARNING, ("HVAC",), ("NOC",), 30 * 60, "NOC_LEAD",
                       "Data hall temperature high", "حرارة القاعة مرتفعة"),
+    "room_humid":    (WARNING, ("HVAC",), ("NOC",), 30 * 60, "NOC_LEAD",
+                      "Room humidity high", "رطوبة القاعة مرتفعة"),
     "mains":         (CRITICAL, ("NOC", "ELEC"), ("MANAGER",), 2 * 60, "MANAGER",
                       "Mains failure", "انقطاع الكهرباء العمومية"),
     "rack_power":    (WARNING, ("ELEC",), ("NOC",), 30 * 60, "ELEC",
@@ -74,6 +76,7 @@ ACTION_AR = {
     "rack_hotspot": "افحص الفتحات المسدودة وتدفق الهواء.",
     "ac_failed": "تحقّق من تشغيل الوحدة الاحتياطية. أصلح الوحدة المعطّلة ثم أعد الاختبار.",
     "no_cooling": "افحص وحدتي التكييف فوراً وشغّل التهوية الاحتياطية.",
+    "room_humid": "افحص التكييف وصرف المياه وإغلاق الباب.",
     "room_hot": "افحص تهوية القاعة.",
     "mains": "تم تقليل الأحمال غير الحرجة إلى 30%. افحص مصدر الكهرباء.",
     "rack_power": "لا تضف أحمالاً على هذا الراك.",
@@ -93,6 +96,8 @@ def alert_type(key, out_of_hours=False):
     node, _, rule = key.partition(":")
     if rule in ("hot", "degraded"):
         return "room_hot" if node == "room" else "rack_hot"
+    if rule == "humid":
+        return "room_humid"
     if rule == "hotspot":
         return "rack_hotspot"
     if rule.endswith("_failed"):

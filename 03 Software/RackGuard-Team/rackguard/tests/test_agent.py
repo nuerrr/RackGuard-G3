@@ -163,6 +163,94 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(seen, [("what should I do?", "-100200", False), ("how is cooling?", "200", True)])
         self.assertIn("/steps fan", self.sent[-1]["text"])
 
+    def test_planned_work_is_quiet_but_never_hides_danger(self):
+        rules.handle_telegram_update(msg("/work rack 2 30 changing the main fan"))
+        self.assertIn("works on Rack 2 until", self.sent[-1]["text"])
+        self.sent.clear()
+        rules.alert("rack_02:fan", "rack_02", True, "Rack 2 primary fan fault.", backup_speed_confirmed=True)
+        self.assertEqual(self.sent, [])
+        self.assertIn("rack_02:fan", rules.active)
+        rules.escalate(self.now + 7200)
+        self.assertEqual(self.sent, [])
+        rules.alert("rack_02:hot", "rack_02", True, "Rack 2 inlet above 27.0 C.")
+        self.assertTrue(self.sent[0]["text"].startswith("CRITICAL"))
+        rules.alert("rack_02:sensor", "rack_02", True, "Rack 2 sensor fault.")
+        self.assertIn("sensor fault", self.sent[-1]["text"])
+        rules.alert("rack_02:offline", "rack_02", True, "Rack 2 offline.")
+        self.assertIn("Rack 2 offline", self.sent[-1]["text"])
+        rules.alert("rack_01:fan", "rack_01", True, "Rack 1 primary fan fault.")
+        self.assertIn("Rack 1", self.sent[-1]["text"])                       # other equipment is not affected
+        self.assertIn("Work in progress: Rack 2, changing the main fan", rules.handover_text())
+        self.sent.clear()
+        self.now += 31 * 60
+        rules.check_work(self.now)                                           # time is over and the fan is still broken
+        self.assertTrue(any("STILL OPEN AFTER THE WORK" in m["text"] for m in self.sent))
+        self.assertFalse(rules.working_on or rules.held_back)
+
+    def test_planned_work_that_ends_well_stays_quiet(self):
+        rules.handle_telegram_update(msg("/work rack_02 10 fan"))
+        rules.alert("rack_02:fan", "rack_02", True, "Rack 2 primary fan fault.", backup_speed_confirmed=True)
+        self.sent.clear()
+        rules.alert("rack_02:fan", "rack_02", False, "Rack 2 primary fan fault.")
+        self.assertEqual(self.sent, [])
+        rules.handle_telegram_update(msg("/work rack 2 done"))
+        self.assertIn("No deferred alerts are still open", self.sent[-1]["text"])
+        for wrong in ("/work", "/work rack 9 30 x", "/work rack 2 9999 x", "/work rack 2 soon", "/work room 5"):
+            rules.handle_telegram_update(msg(wrong))
+            self.assertFalse(rules.working_on, wrong)
+
+    def test_outside_heartbeat_once_a_minute_and_never_in_simulation(self):
+        pings = []
+        with patch.dict(os.environ, HEARTBEAT_URL="https://example.org/x"), \
+                patch.object(rules, "send_beat", side_effect=pings.append), patch.object(rules, "SIMULATION", False):
+            for second in (0, 30, 59, 61):
+                rules.beat(self.now + second)
+            self.assertEqual(pings, ["https://example.org/x"] * 2)
+            with patch.object(rules, "SIMULATION", True):
+                rules.beat(self.now + 500)
+            self.assertEqual(len(pings), 2)
+        with patch.object(rules.requests, "post") as ping:
+            ping.return_value.status_code = 200
+            rules.send_beat("https://example.org/heartbeat")
+            ping.assert_called_once_with("https://example.org/heartbeat", timeout=5, allow_redirects=False)
+
+    def test_a_deferred_fan_fault_is_sent_when_backup_feedback_is_lost(self):
+        rules.handle_telegram_update(msg("/work rack 2 30 main fan test"))
+        self.sent.clear()
+        data = {"_t": self.now, "fan_failed": 1, "fan_rpm": 0, "backup_on": 1,
+                "backup_failed": 0, "backup_rpm": rules.BACKUP_OK_RPM + 100}
+        rules.rack_fan_alert("rack_02", "Rack 2", data, self.now)
+        self.assertIn("rack_02:fan", rules.held_back)
+        self.assertFalse(self.sent)
+        data["backup_rpm"] = 0
+        rules.rack_fan_alert("rack_02", "Rack 2", data, self.now)
+        self.assertIn("BACKUP FAN NOT CONFIRMED", self.sent[-1]["text"])
+        self.assertNotIn("rack_02:fan", rules.held_back)
+        rules.handle_telegram_update(msg("/work rack 1 5", chat=300))
+        self.assertIn("rack technicians and Operations", self.sent[-1]["text"])
+        self.assertNotIn("rack_01", rules.working_on)
+
+    def test_room_humidity(self):
+        rules.latest.clear()
+        def room(value, later):
+            self.now += later
+            rules.latest["room"] = {"temperature_c": 23.0, "humidity_pct": value, "sensor_ok": 1, "door_open": 0, "_t": self.now, "ts": self.now}
+            rules.evaluate()
+        room(70, 0)
+        self.assertNotIn("room:humid", rules.active)                         # breathing on the sensor is not an alarm
+        self.now += rules.ROOM_OFFLINE_S + 1
+        rules.evaluate()
+        room(70, 200)
+        for _ in range(4):
+            room(70, 60)
+        self.assertNotIn("room:humid", rules.active)
+        room(70, 60)
+        self.assertIn("room:humid", rules.active)
+        room(62, 10)
+        self.assertIn("room:humid", rules.active)
+        room(55, 10)
+        self.assertNotIn("room:humid", rules.active)
+
     def test_gemini_reads_data_then_offers_a_confirm_button(self):
         rules.alert("rack_02:hot", "rack_02", True, "Rack 2 inlet above 27.0 C. Check airflow at Rack 2.")
         self.sent.clear()
@@ -243,7 +331,21 @@ class AgentTest(unittest.TestCase):
         rules.handle_telegram_update(msg("/handover"))
         text = self.sent[-1]["text"]
         self.assertIn("Shift hand-over", text)
-        self.assertIn("Not acknowledged: rack_02:fan", text)
+        self.assertIn("Rack 2: primary fan fault - NOBODY has taken it", text)
+
+    def test_group_work_handover_includes_saved_fixes_and_ends_the_window(self):
+        rules.TG_CHAT = "-100200"
+        rules.telegram_bot_name = "rackguardg3teambot"
+        rules.handle_telegram_update(msg("/work@RackGuardG3TeamBot rack 1 5 checking fan", chat=-100200))
+        self.assertIn("rack_01", rules.working_on)
+        fix = {"rule": "rack_02:fan", "_time": rules.datetime.fromtimestamp(self.now, rules.timezone.utc),
+               "by": "menna", "note": "reseated the cable"}
+        with patch.object(rules, "flux_rows", side_effect=lambda query: [fix] if "fix_note" in query else []):
+            rules.handle_telegram_update(msg("/handover@RackGuardG3TeamBot", chat=-100200))
+        self.assertIn("Work in progress: Rack 1, checking fan", self.sent[-1]["text"])
+        self.assertIn("Fixed: Rack 2, reseated the cable (menna)", self.sent[-1]["text"])
+        rules.handle_telegram_update(msg("/work@RackGuardG3TeamBot rack 1 done", chat=-100200))
+        self.assertNotIn("rack_01", rules.working_on)
 
     def gemini_proposal(self, action, alert=""):
         args = {"action": action, **({"alert": alert} if alert else {})}

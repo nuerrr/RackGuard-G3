@@ -63,7 +63,7 @@ def add(name, args, **options):
             env.pop(key, None)
     if name != "rules":
         env = {key: val for key, val in env.items()
-               if not key.startswith(("TELEGRAM_", "TG_CHAT_", "RG_TELEGRAM_", "AI_"))}
+               if key != "HEARTBEAT_URL" and not key.startswith(("TELEGRAM_", "TG_CHAT_", "RG_TELEGRAM_", "AI_"))}
     elif mode == "simulation":
         env = {key: val for key, val in env.items() if not key.startswith("AI_")}
     env.update(options.pop("env", {}))

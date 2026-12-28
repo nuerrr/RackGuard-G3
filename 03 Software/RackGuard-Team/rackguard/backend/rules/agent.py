@@ -55,7 +55,7 @@ TOOLS = [
     ("list_incidents", "Finished alerts (incidents) in the last hours, with severity, response and repair times.",
      {"hours": {"type": "integer", "description": "1 to 168"}}, []),
     ("get_procedure", "The team's written emergency steps for one kind of alert: what the system does itself, what the person does, whom to call.",
-     {"situation": {"type": "string", "enum": ["fan", "rack_hot", "ac_failed", "no_cooling", "mains", "node", "door_open", "room_hot"]}}, ["situation"]),
+     {"situation": {"type": "string", "enum": ["fan", "rack_hot", "ac_failed", "no_cooling", "mains", "node", "door_open", "room_hot", "room_humid"]}}, ["situation"]),
     ("get_past_incidents", "How often this alert happened in the last 30 days, how long it took, and what people wrote that fixed it.",
      {"alert": {"type": "string", "description": "alert key, e.g. rack_02:fan (from get_status)"}}, ["alert"]),
     ("get_kpis", "Manager KPIs: availability, time in range, incidents, MTTA, MTTR, energy, cost, model energy ratio.",

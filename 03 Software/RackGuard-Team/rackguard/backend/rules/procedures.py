@@ -66,6 +66,13 @@ STEPS = {
                 "Check that no warm air is blown back into the room."],
         call="Still above 28 °C after 30 minutes: HVAC."),
 }
+STEPS["room_humid"] = dict(
+    title="The room is too humid",
+    system="Only warns. RackGuard has no humidity control.",
+    person=["Check that the main door is closed.",
+            "Check the cooling units and their drain. Look for water on the floor.",
+            "If you see water near electrical equipment, stay away from it and call the electrical engineer."],
+    call="Not falling after 30 minutes: HVAC. Water on the floor: HVAC and the electrical engineer now.")
 SAME_AS = {"rack_hotspot": "rack_hot", "forecast": "rack_hot", "door_out": "door_open", "door_event": "door_open"}
 
 
