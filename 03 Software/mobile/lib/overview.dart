@@ -543,7 +543,7 @@ class _ConsoleState extends State<Console> {
           onTap: () => openNode(node),
           children: [
             ...metrics(readings(node), [
-              'fan_rpm',
+              if (liveNumber(node, 'fan_rpm') != null) 'fan_rpm' else 'fan_run',
               'backup_on',
               'inlet_c',
               'outlet_c',
@@ -762,7 +762,7 @@ class _ConsoleState extends State<Console> {
           : 'Connected',
     ),
     Line('Backend', api.server),
-    const Line('Version', '1.5.1'),
+    const Line('Version', '1.5.2'),
     if (nonempty(widget.account['delivery']) case final String delivery)
       Padding(
         padding: const EdgeInsets.all(14),

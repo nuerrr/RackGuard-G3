@@ -29,6 +29,20 @@
 #endif
 #include "config.h"
 
+// Fans whose yellow wire gives no speed pulses (our SANLY SF5010SM): "turning" is judged from the current that the
+// INA219 measures in that fan's own supply, and no RPM is reported, because none is measured.
+// A fan that is unplugged, unpowered or cut off by its relay is detected. A jammed fan can still draw current:
+// hold the blade once, watch ac1_ma, and set FAN_RUN_MA from that test.
+#ifndef FAN_HAS_TACH
+#define FAN_HAS_TACH 0           // 1 = fans with a real tachometer wire (RPM is then measured and used)
+#endif
+#ifndef FAN_RUN_MA
+#define FAN_RUN_MA 6.0f          // above this = turning. Measured: about 3 mA stopped, 12 mA or more at 50 % speed
+#endif
+#if !FAN_HAS_TACH && SUPPLY_MIN_PWM < 50
+#undef SUPPLY_MIN_PWM
+#define SUPPLY_MIN_PWM 50        // these fans were seen turning at 50 %; lower speeds are not proven
+#endif
 #ifndef PCF8574_ADDR
 #define PCF8574_ADDR 0x20        // PCF8574 expander (ESP8266 only); 0x38 on PCF8574A boards (tried automatically)
 #endif
@@ -56,7 +70,8 @@
 #if defined(ESP8266)
 // NodeMCU labels in brackets. Boot-strap pins: GPIO2 (D4) and GPIO15 (D8) are safe here because the DS18B20
 // pull-up keeps D4 high and the 2N2222 base keeps D8 low at boot. GPIO3 (RX) is used as a relay output, so the
-// serial port is transmit-only (uploading still works over USB). GPIO0 (D3) and GPIO1 (TX) stay free.
+// serial port is transmit-only (uploading still works over USB). GPIO0 (D3) is the SCL of the AC 2 INA219
+// when its A0 pad is not soldered (see PIN_SCL2). GPIO1 (TX) stays free.
 const int PIN_SDA = 4 /*D2*/, PIN_SCL = 5 /*D1*/, PIN_DS18B20 = 2 /*D4*/;
 const int PIN_TACH[2] = {14 /*D5*/, 12 /*D6*/}, PIN_PWM[2] = {13 /*D7*/, 15 /*D8*/}, PIN_RELAY[2] = {16 /*D0*/, 3 /*RX*/};
 // PCF8574 pins: P0 AC 1 alarm, P1 AC 2 alarm, P2 mains (switches to GND), P3 LED, P4 buzzer (both switched to GND)
@@ -69,6 +84,14 @@ const int PIN_MAINS = 18, PIN_BUZZER = 19, PIN_LED = 25;
 #endif
 
 Adafruit_INA219 ina1(0x40), ina2(0x41);    // in series with AC 1 and AC 2
+#if defined(ESP8266)
+// No soldering needed: if the AC 2 INA219 has no solder on A0 it has the same address (0x40) as the AC 1 one.
+// Then its SCL wire goes to D3 instead of the shared SCL row (VCC, GND and SDA stay shared). Found automatically.
+const int PIN_SCL2 = 0;                    // D3 (GPIO0): the board's own pull-up keeps it high at start-up
+Adafruit_INA219 ina2onD3(0x40);
+bool ina2UsesD3 = false;
+void i2cPort2(bool on) { Wire.begin(PIN_SDA, on ? PIN_SCL2 : PIN_SCL); }
+#endif
 OneWire oneWire(PIN_DS18B20);
 DallasTemperature ds18(&oneWire);
 WiFiClient net;
@@ -167,7 +190,8 @@ void setOutputs(bool buzzer, bool led) {
 
 uint32_t seq = 0, bootId = 0;
 int rpm[2] = {0, 0}, acState = 0, badSupply = 0, badReturn = 0;
-float watts[2] = {0, 0}, supplyV = 0, supplyC = NAN, returnC = NAN;
+bool turning[2] = {false, false};
+float watts[2] = {0, 0}, milliamps[2] = {NAN, NAN}, supplyV = 0, supplyC = NAN, returnC = NAN;
 bool inaOk[2] = {false, false};
 DeviceAddress supplyRom, returnRom;
 bool supplyFound = false, returnFound = false;
@@ -224,10 +248,14 @@ void publish() {
   d["seq"] = ++seq;
   time_t now = time(nullptr);
   if (now > 1700000000) d["ts"] = now;
-  d["ac1_on"] = acOn[0] ? 1 : 0;  d["ac1_rpm"] = rpm[0];  putNum(d, "ac1_w", watts[0]);
-  d["ac2_on"] = acOn[1] ? 1 : 0;  d["ac2_rpm"] = rpm[1];  putNum(d, "ac2_w", watts[1]);
+  d["ac1_on"] = acOn[0] ? 1 : 0;  d["ac1_run"] = turning[0] ? 1 : 0;  putNum(d, "ac1_w", watts[0]);
+  d["ac2_on"] = acOn[1] ? 1 : 0;  d["ac2_run"] = turning[1] ? 1 : 0;  putNum(d, "ac2_w", watts[1]);
+  putNum(d, "ac1_ma", milliamps[0]);  putNum(d, "ac2_ma", milliamps[1]);
+#if FAN_HAS_TACH
+  d["ac1_rpm"] = rpm[0];  d["ac2_rpm"] = rpm[1];
   d["ac1_alarm"] = acAlarm[0] ? 1 : 0;  d["ac2_alarm"] = acAlarm[1] ? 1 : 0;
   d["supply_rpm"] = max(rpm[0], rpm[1]);       // the faster running unit
+#endif
   putNum(d, "supply_w", watts[0] + watts[1]);          // total cooling power of the "AC" plant
   putNum(d, "supply_v", supplyV);
   d["supply_pwm"] = supplyPwm;
@@ -239,7 +267,7 @@ void publish() {
   d["sensor_fault"] = sensorFault ? 1 : 0;
   d["rssi_dbm"] = WiFi.RSSI();
   d["stale_cmds"] = staleCmds;
-  char msg[768];
+  char msg[896];
   serializeJson(d, msg, sizeof(msg));
   Serial.println(msg);
   if (mqtt.connected()) mqtt.publish(TOPIC("telemetry"), msg);
@@ -315,7 +343,7 @@ const char *unitText(int i) {
   if (acAlarm[i]) return "ALM";                     // the unit's own fault contact
   if (acOn[i] && stopped[i] >= 5) return "STP";     // commanded on, not turning
   if (!acOn[i]) return "STB";                       // standby (lead/lag)
-  return rpm[i] >= AC_ON_RPM ? "RUN" : "...";      // spinning up
+  return turning[i] ? "RUN" : "...";      // spinning up
 }
 
 void rackLine(int row, int i) {                    // "Rack 1    24.6 C", or "Rack 1    --.- C" when unknown
@@ -387,14 +415,24 @@ void setup() {
 #endif
     setUnit(i, true);                                // both units on at full speed until told otherwise
   }
+#if FAN_HAS_TACH
   attachInterrupt(digitalPinToInterrupt(PIN_TACH[0]), onTach1, FALLING);
   attachInterrupt(digitalPinToInterrupt(PIN_TACH[1]), onTach2, FALLING);
+#endif
   Wire.begin(PIN_SDA, PIN_SCL);
   ioBegin();
   inaOk[0] = ina1.begin();
   inaOk[1] = AC_UNITS == 2 && ina2.begin();
   if (inaOk[0]) inaAverage(0x40);
   if (inaOk[1]) inaAverage(0x41);
+#if defined(ESP8266)
+  if (AC_UNITS == 2 && !inaOk[1]) {                  // not at 0x41: look for it on D3
+    i2cPort2(true);
+    inaOk[1] = ina2UsesD3 = ina2onD3.begin();
+    if (ina2UsesD3) { inaAverage(0x40); Serial.println("INA219 AC 2 found on D3"); }
+    i2cPort2(false);
+  }
+#endif
   if (!inaOk[0]) Serial.println("INA219 AC 1 missing");
   if (AC_UNITS == 2 && !inaOk[1]) Serial.println("INA219 AC 2 missing");
   lcdBegin();
@@ -439,7 +477,21 @@ void loop() {
     rpm[0] = p0 * 30000UL / elapsed;
     rpm[1] = AC_UNITS == 2 ? p1 * 30000UL / elapsed : 0;
     watts[0] = inaOk[0] ? ina1.getPower_mW() / 1000.0f : NAN;
-    watts[1] = AC_UNITS == 1 ? 0.0f : (inaOk[1] ? ina2.getPower_mW() / 1000.0f : NAN);
+    milliamps[0] = inaOk[0] ? ina1.getCurrent_mA() : NAN;
+#if defined(ESP8266)
+    if (ina2UsesD3) {
+      i2cPort2(true);
+      watts[1] = ina2onD3.getPower_mW() / 1000.0f;
+      milliamps[1] = ina2onD3.getCurrent_mA();
+      i2cPort2(false);
+    } else
+#endif
+    {
+      watts[1] = AC_UNITS == 1 ? 0.0f : (inaOk[1] ? ina2.getPower_mW() / 1000.0f : NAN);
+      milliamps[1] = AC_UNITS == 2 && inaOk[1] ? ina2.getCurrent_mA() : NAN;
+    }
+    for (int i = 0; i < 2; i++)                        // no INA219 reading = not proven to turn
+      turning[i] = i < AC_UNITS && (FAN_HAS_TACH ? rpm[i] >= AC_ON_RPM : milliamps[i] >= FAN_RUN_MA);
     supplyV = inaOk[0] ? ina1.getBusVoltage_V() : NAN;
     float s = supplyFound ? ds18.getTempC(supplyRom) : NAN;
     float r = returnFound ? ds18.getTempC(returnRom) : NAN;
@@ -458,17 +510,17 @@ void loop() {
     }
     for (int i = 0; i < AC_UNITS; i++) {
       setUnit(i, acOn[i]);
-      stopped[i] = (acOn[i] && rpm[i] < AC_ON_RPM) ? stopped[i] + 1 : 0;
+      stopped[i] = (acOn[i] && !turning[i]) ? stopped[i] + 1 : 0;
     }
 
-    bool running = max(rpm[0], rpm[1]) >= AC_ON_RPM;
+    bool running = turning[0] || turning[1];
     bool cooling = !isnan(supplyC) && !isnan(returnC) && returnC - supplyC >= AC_DELTA_C;
     acState = !running ? 0 : (cooling ? 2 : 1);       // the rules service confirms "not cooling" over 120 s
 
     bool alarm = !mainsOk || buzzerCmd || acAlarm[0] || acAlarm[1];
     setOutputs(alarm && (millis() / 500) % 2, alarm || acState != 2 || sensorFault || !mqtt.connected());
 
-    int flags = acState | (mainsOk << 2) | ((rpm[0] >= AC_ON_RPM) << 3) | ((rpm[1] >= AC_ON_RPM) << 4)
+    int flags = acState | (mainsOk << 2) | (turning[0] << 3) | (turning[1] << 4)
               | (acOn[0] << 5) | (acOn[1] << 6) | (acAlarm[0] << 7) | (acAlarm[1] << 8) | (sensorFault << 9);
     if (flags != lastFlags) {                            // AC, unit and mains changes go out at once
       lastFlags = flags;

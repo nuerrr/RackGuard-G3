@@ -1,4 +1,4 @@
-# RackGuard 1.5.1 • Live connection
+# RackGuard 1.5.2 • Live connection
 
 ## Pick the right path
 
@@ -30,7 +30,7 @@ This folder includes the Windows runtime. Open the launchers in 04 Demo and inst
 1. Open 04 Demo / Start Live USB.cmd. Type LIVE only when the hardware team is ready for normal automatic control. The operator of this trusted laptop chooses a single authorized phone role. The phone cannot change it in Settings.
 2. Enter the laptop’s private rack address. Choose the legacy Room Sensor option only if its adapter is already connected. No real room readings are generated when it is absent.
 3. On first startup only, a previously commissioned team may provide the path to the **four-node live** stack’s private .env on this laptop. The launcher reads the four device logins and MQTT port and generates separate service credentials. A room-only .env cannot provision the racks. Leaving the prompt empty generates new logins. Controllers that already use different logins will not connect. The launcher stores the live profile in your Windows Local AppData (under RackGuard G3). Keep that profile private. Verify the broker IP, port and device logins before expecting data.
-4. If Telegram is needed, enter the path to the separate private bot settings file on the laptop. It must have TELEGRAM_TOKEN and TELEGRAM_CHAT_ID and may include TG_CHAT_* and TG_LANG_* for each role. The local USB launcher starts without Telegram if you skip this prompt. Do not share that file. Use replacement credentials for anything ever visible in screenshots.
+4. If Telegram is needed, run **04 Demo / Configure Telegram Group.cmd** on this laptop before starting live. The launcher reuses the local private settings file when you press Enter at the Telegram prompt. You can also provide a private file path or type **OFF** to skip a saved setup. The settings include the bot token and chat ID, with optional role destinations and AI credentials. Keep them on the host. See **UPDATE 5 HANDOFF.md** for the group test.
 5. Wait for the live session and its short-lived pairing code. Select Live via USB on Android. Enter the code. Tap Reports > Open Grafana. Keep all login screens off the recording. The USB pairing code expires in four hours and changes at each fresh API start.
 6. Compare the same rack inlet, fan RPM and timestamps on the phone and dashboard. Also check one real door transition and a moment of offline status. Verify each new reading by sequence or timestamp. A network status can remain Online while a sensor or fan has failed.
 7. End the session with Ctrl+C. Wait for the terminal to finish before unplugging. The launcher removes its USB routes. Disable USB debugging when finished.
@@ -58,9 +58,9 @@ Production uses a separate Flutter build, a trusted HTTPS API reverse proxy, Fir
 
 | Symptom | Check |
 | --- | --- |
-| App cannot sign in | Use the matching 1.5.1 launcher, correct mode and current code. Enter only the displayed laptop IPv4 address in Wi-Fi simulator mode. Check that both devices can reach each other on the private network. |
+| App cannot sign in | Use the matching 1.5.2 launcher, correct mode and current code. Enter only the displayed laptop IPv4 address in Wi-Fi simulator mode. Check that both devices can reach each other on the private network. |
 | USB connection fails | Use a data cable. Authorize just this laptop. Reconnect after closing the previous session. The USB launcher will not replace another application’s routes. |
-| Grafana asks for a login | Check Settings for 1.5.1. Restart the updated laptop launcher and sign in with the new pairing code. Retry from Reports. The current laptop Viewer login is the manual fallback. |
+| Grafana asks for a login | Check Settings for 1.5.2. Restart the updated laptop launcher and sign in with the new pairing code. Retry from Reports. The current laptop Viewer login is the manual fallback. |
 | Grafana works but phone does not | The phone API is a separate service. Check the terminal. The local dashboard can continue without the API. |
 | Missing live data | Recheck the board logins, broker address, port and trusted LAN firewall. Never substitute simulation while presenting a live result. |
 | Cooling stays unconfirmed | Check power-node time, connectivity, real RPM and status flags. Do not keep pressing the button. Check the physical equipment. |

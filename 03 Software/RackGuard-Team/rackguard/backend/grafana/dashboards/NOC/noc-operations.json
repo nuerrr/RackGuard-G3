@@ -136,7 +136,7 @@
             "type": "influxdb",
             "uid": "influxdb"
           },
-          "query": "online = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r._field == \"online\" and r.node =~ /^rack_/)\n  |> last() |> filter(fn: (r) => r._value == 1)\n  |> group() |> findColumn(fn: (key) => true, column: \"node\")\nfrom(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node =~ /^rack_/)\n  |> last() |> filter(fn: (r) => contains(value: r.node, set: online))\n  |> toFloat() |> group(columns: [\"node\"])\n  |> pivot(rowKey: [\"node\", \"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"], desc: true) |> limit(n: 1)\n  |> map(fn: (r) => ({r with seen_s_ago: float(v: int(v: now()) - int(v: r._time)) / 1000000000.0}))\n  |> keep(columns: [\"node\", \"inlet_c\", \"outlet_c\", \"state\", \"fan_rpm\", \"power_w\", \"door\", \"backup_on\", \"seen_s_ago\"])\n  |> group() |> sort(columns: [\"node\"])"
+          "query": "online = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r._field == \"online\" and r.node =~ /^rack_/)\n  |> last() |> filter(fn: (r) => r._value == 1)\n  |> group() |> findColumn(fn: (key) => true, column: \"node\")\nfrom(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node =~ /^rack_/)\n  |> last() |> filter(fn: (r) => contains(value: r.node, set: online))\n  |> toFloat() |> group(columns: [\"node\"])\n  |> pivot(rowKey: [\"node\", \"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"], desc: true) |> limit(n: 1)\n  |> map(fn: (r) => ({r with seen_s_ago: float(v: int(v: now()) - int(v: r._time)) / 1000000000.0}))\n  |> keep(columns: [\"node\", \"inlet_c\", \"outlet_c\", \"state\", \"fan_run\", \"power_w\", \"door\", \"backup_on\", \"seen_s_ago\"])\n  |> group() |> sort(columns: [\"node\"])"
         }
       ],
       "fieldConfig": {
@@ -257,16 +257,28 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "fan_rpm"
+              "options": "fan_run"
             },
             "properties": [
               {
-                "id": "unit",
-                "value": "rpm"
-              },
-              {
-                "id": "decimals",
-                "value": 0
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Not running",
+                        "color": "red",
+                        "index": 1
+                      },
+                      "1": {
+                        "text": "Running",
+                        "color": "green",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
               },
               {
                 "id": "displayName",
@@ -431,7 +443,7 @@
               "state": 1,
               "inlet_c": 2,
               "outlet_c": 3,
-              "fan_rpm": 4,
+              "fan_run": 4,
               "backup_on": 5,
               "power_w": 6,
               "door": 7,
@@ -823,7 +835,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Nothing in this period"
+          "noValue": "-"
         },
         "overrides": [
           {
@@ -874,6 +886,10 @@
               {
                 "id": "unit",
                 "value": "s"
+              },
+              {
+                "id": "displayName",
+                "value": "after"
               }
             ]
           },
@@ -918,6 +934,42 @@
                 "value": {
                   "type": "color-background"
                 }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "_time"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "time"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rule"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "what"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "recipients"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "sent to"
               }
             ]
           }
@@ -991,7 +1043,8 @@
                 }
               }
             }
-          ]
+          ],
+          "displayName": "${__field.labels.node}"
         },
         "overrides": [
           {
@@ -1095,7 +1148,8 @@
                 }
               }
             }
-          ]
+          ],
+          "displayName": "${__field.labels.node}"
         },
         "overrides": []
       },

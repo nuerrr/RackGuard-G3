@@ -11,7 +11,7 @@ DEMO = Path(__file__).resolve().parent
 ROOT = DEMO.parent / "03 Software" / "RackGuard-Team"
 sys.path[:0] = [str(ROOT), str(ROOT / "rackguard" / "tests")]
 from simulation_stack import settings
-from state_paths import state_directory
+from state_paths import state_directory, telegram_settings_path
 
 
 def locate_adb():
@@ -55,9 +55,17 @@ def live_options():
         file = answer("Existing LIVE stack .env path for matching board logins, or Enter for new board logins.")
         if file:
             opts.extend(["--device-settings",file])
-    file = answer("Optional private Telegram settings file path. Press Enter to run without Telegram.")
-    if file:
+    saved = telegram_settings_path()
+    if saved.is_file():
+        file = answer("Telegram group configured. Enter to use it, OFF to skip, or type a different private file path.")
+        if not file:
+            file = str(saved)
+    else:
+        file = answer("Optional private Telegram settings file path. Press Enter to run without Telegram.")
+    if file and file.upper() != "OFF":
         opts.extend(["--telegram-env",file])
+    else:
+        opts.append("--telegram-off")
     return [sys.executable,"-B","-u",str(ROOT / "team_start.py"),*opts]
 
 

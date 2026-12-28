@@ -63,13 +63,20 @@ def add(name, args, **options):
             env.pop(key, None)
     if name != "rules":
         env = {key: val for key, val in env.items()
-               if not key.startswith(("TELEGRAM_", "TG_CHAT_", "RG_TELEGRAM_"))}
+               if not key.startswith(("TELEGRAM_", "TG_CHAT_", "RG_TELEGRAM_", "AI_"))}
+    elif mode == "simulation":
+        env = {key: val for key, val in env.items() if not key.startswith("AI_")}
     env.update(options.pop("env", {}))
-    if name == "rules" and mode == "simulation" and os.getenv("RG_TELEGRAM_TEST_CHAT"):
+    if name == "rules" and os.getenv("RG_TELEGRAM_DISABLED"):
+        env.update(TELEGRAM_TOKEN="", TELEGRAM_CHAT_ID="", AI_PROVIDER="", AI_API_KEY="")
+    elif name == "rules" and mode == "simulation" and os.getenv("RG_TELEGRAM_TEST_CHAT"):
         env["TELEGRAM_TOKEN"] = os.getenv("TELEGRAM_TOKEN") or service_env["TELEGRAM_TOKEN"]
     elif name == "rules" and mode in ("live", "room"):
         for key in ("TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID"):
             env[key] = os.getenv(key) or service_env[key]
+        for key in ("AI_PROVIDER", "AI_API_KEY", "AI_MODEL"):
+            if key in os.environ:
+                env[key] = os.environ[key]
     if name == "predict":
         env = {k: v for k, v in env.items() if not k.startswith(("MQTT_", "SIM_", "ROOM_", "BACKEND_MQTT_"))}
         env.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")

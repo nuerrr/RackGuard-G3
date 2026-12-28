@@ -400,12 +400,15 @@ List<Widget> coolingReadings(
   );
   Widget fan(String id) {
     final rpm = current('${id}_rpm');
+    final run = current('${id}_run');
     final on = current('${id}_on');
     final fault = current('${id}_alarm') == 1;
     final status = fault
         ? 'Fault'
-        : rpm != null && rpm > 0
+        : run == 1 || (rpm != null && rpm > 0)
         ? 'Running'
+        : on == 1 && run == 0
+        ? 'Not running'
         : on == 0
         ? 'Standby'
         : on == 1
@@ -413,9 +416,11 @@ List<Widget> coolingReadings(
         : null;
     return readingRow(
       id.toUpperCase(),
-      valueFor('${id}_rpm', rpm),
+      rpm != null
+          ? valueFor('${id}_rpm', rpm)
+          : valueFor('${id}_w', current('${id}_w')),
       state: status,
-      alarm: fault,
+      alarm: fault || (on == 1 && run == 0),
     );
   }
 

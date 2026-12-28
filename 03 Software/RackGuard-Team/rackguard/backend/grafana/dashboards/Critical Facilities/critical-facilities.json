@@ -119,7 +119,8 @@
                 }
               }
             }
-          ]
+          ],
+          "displayName": "${__field.labels.node}"
         },
         "overrides": [
           {

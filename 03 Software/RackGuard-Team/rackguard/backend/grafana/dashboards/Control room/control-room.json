@@ -215,7 +215,7 @@
       "id": 3,
       "type": "stat",
       "title": "Cooling fans",
-      "description": "Speed of the two AC units now. One unit is normally on standby at 0 RPM.",
+      "description": "The two AC fans now. One is normally on standby. Fans without a speed wire are judged by the current they draw.",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"
@@ -233,7 +233,7 @@
             "type": "influxdb",
             "uid": "influxdb"
           },
-          "query": "node = \"power\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       r._field == \"ac1_rpm\")"
+          "query": "node = \"power\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       r._field == \"ac1_run\")"
         },
         {
           "refId": "B",
@@ -241,17 +241,45 @@
             "type": "influxdb",
             "uid": "influxdb"
           },
-          "query": "node = \"power\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       r._field == \"ac2_rpm\")"
+          "query": "node = \"power\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       r._field == \"ac2_run\")"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "rotrpm",
           "decimals": 0,
           "noValue": "No live data",
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Not running",
+                  "color": "text",
+                  "index": 1
+                },
+                "1": {
+                  "text": "Running",
+                  "color": "green",
+                  "index": 0
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
           }
         },
         "overrides": [
@@ -711,8 +739,8 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "AI fan check: speed compared with normal",
-      "description": "100% is the speed this fan had when it was healthy. Below 90% the AI warns that the fan is getting weak.",
+      "title": "AI fan check: compared with normal",
+      "description": "100% means the fan works as it did when it was healthy. A lower number means it is changing. Measured from its speed, or from its power when the fan has no speed wire.",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"

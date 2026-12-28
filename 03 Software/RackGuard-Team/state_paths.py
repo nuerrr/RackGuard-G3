@@ -20,6 +20,10 @@ def scenario_path():
     return state_directory() / "phone-scenario.txt"
 
 
+def telegram_settings_path():
+    return state_directory() / "telegram.env"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)

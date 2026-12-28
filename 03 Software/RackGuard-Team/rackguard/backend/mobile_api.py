@@ -73,6 +73,9 @@ def backup_evidence(node):
     values = {k: v["value"] for k, v in fields.items() if v["at"] == at}
     if values.get("backup_failed") == 1:
         return False
+    if values.get("backup_run") in (0, 1) and values.get("backup_failed") == 0:   # fans without a speed wire
+        return values["backup_run"] == 1 if values.get("backup_on") == 1 else (
+            False if values.get("backup_on") == 0 and values["backup_run"] == 0 else None)
     rpm = values.get("backup_rpm")
     if not isinstance(rpm, (int, float)) or rpm < 0:
         return None

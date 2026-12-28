@@ -91,10 +91,10 @@ class Node:
             on1, on2 = self.active_units
             rpm1, rpm2 = (int(19 * self.supply_duty * on * (not stop))
                           for on, stop in zip(self.active_units, stopped))
-            w1, w2 = (round(0.5 + rpm / 1000, 2) if rpm else 0 for rpm in (rpm1, rpm2))
+            w1, w2 = (round(0.1 + rpm / 2500, 2) if rpm else 0 for rpm in (rpm1, rpm2))
             delta = 0.4 if scenario == "weak-cooling" else 5.5
-            payload.update(ac1_on=on1, ac2_on=on2, ac1_rpm=rpm1, ac2_rpm=rpm2, ac1_w=w1, ac2_w=w2,
-                           ac1_alarm=int(fault[0]), ac2_alarm=int(fault[1]), supply_rpm=max(rpm1, rpm2),
+            payload.update(ac1_on=on1, ac2_on=on2, ac1_run=int(rpm1 > 0), ac2_run=int(rpm2 > 0), ac1_w=w1, ac2_w=w2,
+                           ac1_alarm=int(fault[0]), ac2_alarm=int(fault[1]),
                            supply_w=w1 + w2, supply_c=24 - delta, return_c=24, delta_c=delta,
                            supply_pwm=self.supply_duty, ac_state=int(bool(rpm1 or rpm2)) * (1 if delta < 3 else 2),
                            mains_ok=int(scenario != "mains"), sensor_fault=0)
@@ -115,8 +115,8 @@ class Node:
             front, rear = not rack2 and scenario == "front-door", not rack2 and scenario == "rear-door"
             payload.update(inlet_c=inlet, outlet_c=inlet + 5, load_c=38 if heater else 30, hum=43.2,
                            state=2 if degraded else int(failed or hot), fan_auto=1, fan_pwm=100 if backup else 48,
-                           fan_rpm=0 if failed else 1200, fan_failed=int(failed), backup_on=int(backup),
-                           backup_failed=int(degraded), backup_rpm=1600 if backup and not degraded else 0,
+                           fan_run=int(not failed), fan_failed=int(failed), backup_on=int(backup),
+                           backup_failed=int(degraded), backup_run=int(backup and not degraded),
                            heater_pwm=heater, heater_armed=1, heater_w=heat_w, fan_w=fan_w,
                            power_w=26 if not rack2 and scenario == "overload-rack1" else heat_w + fan_w,
                            sound_db=59 if sound else 54, sound_dev_db=5 if sound else 0,

@@ -20,6 +20,7 @@ ROLE_CHATS = {"TG_CHAT_HVAC": "200", "TG_CHAT_MANAGER": "300", "TG_CHAT_NOC_LEAD
 class RoutingTest(unittest.TestCase):
     def setUp(self):
         importlib.reload(rules)
+        self.original_telegram = rules.telegram
         self.sent, self.points = [], []
         self.now = 1_800_000_000                       # Friday 15 Jan 2027, 10:00 Cairo
         env = patch.dict(os.environ, ROLE_CHATS)
@@ -128,6 +129,48 @@ class RoutingTest(unittest.TestCase):
             rules.alert("power:mains", "power", True, "Mains failure (simulated).")
         self.assertEqual(self.chats(), ["100"])
         self.assertIn("For: NOC operations, Facilities (electrical), Data center manager", self.sent[0]["text"])
+
+    def test_shared_group_can_read_and_ack_but_cannot_control_equipment(self):
+        group = {"id": -10012345678, "type": "supergroup"}
+        message = lambda text: {"message": {"chat": group, "from": {"username": "teammate"}, "text": text}}
+        callback = lambda data: {"callback_query": {"message": {"chat": group}, "data": data,
+                                                     "from": {"username": "teammate"}}}
+        with patch.dict(os.environ, {k: "" for k in ROLE_CHATS}), patch.object(rules, "TG_CHAT", str(group["id"])):
+            with patch.object(rules, "status_text", return_value="Room online"):
+                rules.handle_telegram_update(message("/status@RackGuardG3TeamBot"))
+            self.assertEqual(self.sent[-1]["text"], "Room online")
+            with patch.object(rules, "central", wraps=rules.central) as control:
+                for text in ("/mode full", "/mode smart", "/retest", "/keep rack_01"):
+                    rules.handle_telegram_update(message(text))
+                rules.handle_telegram_update(callback("retest|"))
+                rules.handle_telegram_update(callback("confirm|old-button"))
+                control.assert_not_called()
+            rules.alert("rack_01:fan", "rack_01", True, "Main fan fault")
+            rules.handle_telegram_update(callback("ack|rack_01:fan"))
+            self.assertEqual(rules.acked["rack_01:fan"], "teammate")
+
+    def test_group_requires_ask_and_never_offers_ai_controls(self):
+        group = {"id": -10012345678, "type": "supergroup"}
+        message = lambda text: {"message": {"chat": group, "from": {"username": "teammate"}, "text": text}}
+        with patch.dict(os.environ, {k: "" for k in ROLE_CHATS}), patch.object(rules, "TG_CHAT", str(group["id"])):
+            with patch.object(rules.threading, "Thread") as thread:
+                rules.handle_telegram_update(message("ordinary conversation"))
+                thread.assert_not_called()
+                rules.handle_telegram_update(message("/ask@RackGuardG3TeamBot is the room online?"))
+                self.assertEqual(thread.call_args.kwargs["args"][0], "is the room online?")
+                self.assertFalse(thread.call_args.kwargs["args"][-1])
+            proposal = {"action": "cooling_full", "alert": ""}
+            with patch.object(rules.agent, "ask", return_value=("Room online", [proposal])):
+                rules.answer_question("room?", str(group["id"]), {"NOC"}, "teammate", False)
+            self.assertIsNone(self.sent[-1]["buttons"])
+            self.assertFalse(rules.pending_actions)
+
+    def test_group_notifications_hide_equipment_buttons(self):
+        with patch.object(rules, "SIMULATION", False), patch.object(rules, "TG_TOKEN", "test"), \
+             patch.object(rules, "telegram", self.original_telegram), patch.object(rules, "enqueue") as enqueue:
+            rules.telegram("Equipment alert", [("Acknowledge", "ack|rack_01:fan"), ("Re-test", "retest|")],
+                           chat="-10012345678")
+        self.assertEqual(enqueue.call_args.args[2], [("Acknowledge", "ack|rack_01:fan")])
 
     def test_daily_summary_at_eight(self):
         rules.alert("power:ac1_failed", "power", True, "AC 1 failed: not turning while on duty.")

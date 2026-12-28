@@ -14,6 +14,101 @@
 #include <esp_task_wdt.h>
 #include "config.h"
 
+// Parts that a rack may not have. Without them the rack still monitors, protects and reports.
+// SAFETY: without the heater-plate probe or the heater meter this firmware never switches the heater on.
+#ifndef HAS_LOAD_PROBE
+#define HAS_LOAD_PROBE 1         // 0 = no DS18B20 on the heater plate
+#endif
+#ifndef HAS_HEATER_METER
+#define HAS_HEATER_METER 1       // 0 = only one INA219, in the fan branch (set INA_FAN_ADDR to its address)
+#endif
+#define HEATER_ALLOWED (HAS_LOAD_PROBE && HAS_HEATER_METER)
+
+// Fans whose yellow wire gives no speed pulses (our SANLY SF5010SM): "turning" is judged from the current of the
+// fan branch (INA219 at INA_FAN_ADDR, which carries the main AND the backup fan), and no RPM is reported.
+// An unplugged or unpowered fan is detected. A jammed fan can still draw current: hold the blade once and watch
+// fan_ma before trusting it for that case. The heater temperature limits work with or without this.
+#ifndef FAN_HAS_TACH
+#define FAN_HAS_TACH 0           // 1 = the MAIN fan has a real speed wire (RPM is then measured and used)
+#endif
+#ifndef BACKUP_HAS_TACH
+#define BACKUP_HAS_TACH 0        // 1 = the BACKUP fan has a real speed wire
+#endif
+#if BACKUP_HAS_TACH && !FAN_HAS_TACH
+#error "Put the fan with the speed wire in the MAIN position, not the backup position"
+#endif
+#ifndef FAN_RUN_MA
+#define FAN_RUN_MA 6.0f          // fan branch above this = at least one fan turning (about 3 mA with the fan stopped)
+#endif
+#if FAN_MIN_DUTY < 50
+#undef FAN_MIN_DUTY
+#define FAN_MIN_DUTY 50          // 3-wire fans on the transistor stage: seen turning at 50 %, lower speeds are not proven
+#endif
+#ifndef FAN_FULL_MA
+#define FAN_FULL_MA 70.0f        // one fan at 100 %: measured again at every start, this is only the fallback
+#endif
+
+// Judges the main and the backup fan from the current of the branch they share (used when a fan has no speed wire).
+//   no fan current          -> nothing turns
+//   current of one fan      -> one fan turns: which one follows from what happened before
+//   current of two fans     -> both turn (only possible to tell while the main fan is at 100 %)
+// Plain C++ so it can be tested on a computer.
+struct FanJudge {
+  enum Verdict { NO, YES, HOLD };           // HOLD = not possible to say yet, keep the previous result
+  float runMa, fullMa;
+  Verdict mainLow = HOLD, bkLow = HOLD;
+  bool mainRuns = false, backupRuns = false, bothSeen = false, measuring = true;
+  int startTicks = 0, n = 0;
+  float sum = 0;
+
+  FanJudge(float run, float full) : runMa(run), fullMa(full) {}
+
+  // For a main fan with a speed wire and a backup fan without one. The RPM judges the main fan.
+  // Main stopped: any current left in the branch belongs to the backup, so it can be judged.
+  // Main turning: the backup counts as running only when its extra current is seen. If it is not seen, it is
+  // reported as "not running" but not as failed, because the difference is small beside a big main fan.
+  void stepBackup(float ma, bool backupOn, bool backupSettled, bool mainTurns) {
+    const bool none = !(ma >= runMa);
+    learn(ma, backupOn, none);
+    bkLow = HOLD;
+    if (!backupOn) { backupRuns = false; return; }
+    if (!backupSettled) return;
+    if (mainTurns) { backupRuns = ma >= fullMa + 25; if (backupRuns) bkLow = NO; }
+    else { backupRuns = !none; bkLow = none ? YES : NO; }
+  }
+
+  void learn(float ma, bool backupOn, bool none) {   // first 7 s after a start, main fan at 100 %, seconds 4 to 7 count
+    if (!measuring) return;
+    startTicks++;
+    if (backupOn) measuring = false;
+    else if (startTicks > 3 && !none) { sum += ma; n++; }
+    if (startTicks >= 7) measuring = false;
+    if (!measuring && n >= 3 && sum / n > 3 * runMa) fullMa = sum / n;
+  }
+
+  // For two fans without speed wires, of the same type. Called once a second. mainSettled / backupSettled: the fan has had its spin-up time.
+  void step(float ma, bool backupOn, bool mainSettled, bool backupSettled, bool fullSpeed, bool mainFailed) {
+    const bool none = !(ma >= runMa);       // also true when the INA219 does not answer: not proven to turn
+    learn(ma, backupOn, none);
+    if (!backupOn) {
+      bothSeen = false;
+      backupRuns = false;
+      bkLow = HOLD;
+      mainRuns = !none;
+      mainLow = mainSettled ? (none ? YES : NO) : (none ? HOLD : NO);
+      return;
+    }
+    if (!backupSettled) { mainLow = bkLow = HOLD; return; }
+    if (none) { mainLow = bkLow = YES; mainRuns = backupRuns = false; return; }
+    if (ma >= 1.5f * fullMa) { mainLow = bkLow = NO; mainRuns = backupRuns = bothSeen = true; return; }
+    if (mainFailed || bothSeen) {           // the main fan is the one that stopped: the backup carries on
+      mainLow = YES; bkLow = NO; mainRuns = false; backupRuns = true;
+    } else if (fullSpeed) {                 // the backup was switched on but its current never appeared
+      mainLow = NO; bkLow = YES; mainRuns = true; backupRuns = false;
+    } else mainLow = bkLow = HOLD;          // backup asked for by hand while the main fan is slow: cannot tell
+  }
+};
+
 // ---------- pins (one pin map for the Build Guide, the Scope doc diagram and the G3 plan) ----------
 const int PIN_SDA = 21, PIN_SCL = 22, PIN_DS18B20 = 4;
 const int PIN_FAN_PWM = 32, PIN_FAN_TACH = 34;
@@ -51,10 +146,11 @@ void IRAM_ATTR onBkTach() {
 
 // The MQTT loop and control task share only atomic flags and measurements.
 std::atomic<float> inletC{NAN}, hum{NAN}, exhaustC{NAN}, loadC{NAN};
-std::atomic<float> busV{NAN}, heaterW{NAN}, fanW{NAN}, soundDb{NAN}, soundDev{NAN};
+std::atomic<float> busV{NAN}, heaterW{NAN}, fanW{NAN}, fanMa{NAN}, soundDb{NAN}, soundDev{NAN};
 std::atomic<float> toneHz{NAN}, toneExpHz{NAN}, hfDb{NAN}, hfDev{NAN};
 std::atomic<float> bandDb[8];
 std::atomic<int> soundCause{0}, fanRpm{0}, bkRpm{0}, fanDuty{100}, heaterDuty{0}, state{NORMAL};
+std::atomic<bool> fanTurning{false}, bkTurning{false};
 std::atomic<bool> backupOn{false}, fanFailed{false}, backupFailed{false};
 std::atomic<bool> sensorFault{true}, soundAbnormal{false}, learning{false}, heaterArmed{false};
 bool micOk = false, shtOk = false, inaHeaterOk = false, inaFanOk = false, heaterOutputOk = false;
@@ -74,8 +170,8 @@ uint32_t cmdAt = 0;
 uint32_t staleCmds = 0;               // commands refused as old: > 30 s, or sent to an earlier connection (reported)
 uint32_t sessId = 0;                  // id of the current MQTT connection (clean session, so the broker never queues for us)
 
-// ---------- sound baseline: learned level and high-frequency energy at 30, 50, 70 and 100 % fan duty ----------
-const int SND_DUTY[4] = {30, 50, 70, 100};
+// ---------- sound baseline: learned level and high-frequency energy at four fan duties ----------
+const int SND_DUTY[4] = {FAN_MIN_DUTY, FAN_MIN_DUTY + (100 - FAN_MIN_DUTY) / 3, FAN_MIN_DUTY + 2 * (100 - FAN_MIN_DUTY) / 3, 100};
 float sndBase[4] = {NAN, NAN, NAN, NAN};
 float hfBase[4] = {NAN, NAN, NAN, NAN};
 
@@ -229,6 +325,9 @@ void controlTask(void *) {
   TickType_t wake = xTaskGetTickCount();
   float newNormal[4], newHf[4];
   bool loadLatch = false;
+#if !BACKUP_HAS_TACH
+  FanJudge judge(FAN_RUN_MA, FAN_FULL_MA);
+#endif
   esp_task_wdt_add(NULL);              // watchdog: if this task ever hangs for 10 s, the ESP32 restarts
 
   for (;;) {
@@ -247,13 +346,14 @@ void controlTask(void *) {
     badExhaust = exhaustValid ? 0 : badExhaust + 1;
     badLoad = loadValid ? 0 : badLoad + 1;
     ds18.requestTemperatures();
-    sensorFault = badInlet >= 3 || badExhaust >= 3 || badLoad >= 3;
+    sensorFault = badInlet >= 3 || badExhaust >= 3 || (HAS_LOAD_PROBE && badLoad >= 3);
 
-    const bool heaterMeter = inaHeaterOk && i2cPresent(INA_HEATER_ADDR);
+    const bool heaterMeter = HAS_HEATER_METER && inaHeaterOk && i2cPresent(INA_HEATER_ADDR);
     const bool fanMeter = inaFanOk && i2cPresent(INA_FAN_ADDR);
-    heaterW = heaterMeter ? inaHeater.getPower_mW() / 1000.0f : NAN;
+    heaterW = !HEATER_ALLOWED ? 0.0f : (heaterMeter ? inaHeater.getPower_mW() / 1000.0f : NAN);   // locked off = 0 W
     fanW = fanMeter ? inaFan.getPower_mW() / 1000.0f : NAN;
     busV = fanMeter ? inaFan.getBusVoltage_V() : NAN;
+    fanMa = fanMeter ? inaFan.getCurrent_mA() : NAN;
 
     const uint32_t now = millis();
     portENTER_CRITICAL(&tachLock);
@@ -278,16 +378,34 @@ void controlTask(void *) {
     }
 
     // 2. fan health, confirmed over FAIL_WINDOWS windows
+#if FAN_HAS_TACH
     lowWins = (millis() - fanSince > SPINUP_MS && fanRpm < FAN_FAIL_RPM) ? lowWins + 1 : 0;
-    fanFailed = lowWins >= FAIL_WINDOWS;
+    fanTurning = fanRpm >= FAN_FAIL_RPM;
+#if BACKUP_HAS_TACH
     bkLowWins = (backupOn && millis() - backupSince > SPINUP_MS && bkRpm < BACKUP_OK_RPM) ? bkLowWins + 1 : 0;
+    bkTurning = backupOn && bkRpm >= BACKUP_OK_RPM;
+#else
+    judge.stepBackup(fanMa, backupOn, millis() - backupSince > SPINUP_MS, fanTurning);
+    if (!backupOn) bkLowWins = 0;
+    else if (judge.bkLow != FanJudge::HOLD) bkLowWins = judge.bkLow == FanJudge::YES ? bkLowWins + 1 : 0;
+    bkTurning = judge.backupRuns;
+#endif
+#else
+    judge.step(fanMa, backupOn, millis() - fanSince > SPINUP_MS, millis() - backupSince > SPINUP_MS, fanDuty >= 100, fanFailed);
+    if (judge.mainLow != FanJudge::HOLD) lowWins = judge.mainLow == FanJudge::YES ? lowWins + 1 : 0;
+    if (!backupOn) bkLowWins = 0;
+    else if (judge.bkLow != FanJudge::HOLD) bkLowWins = judge.bkLow == FanJudge::YES ? bkLowWins + 1 : 0;
+    fanTurning = judge.mainRuns;
+    bkTurning = judge.backupRuns;
+#endif
+    fanFailed = lowWins >= FAIL_WINDOWS;
     backupFailed = bkLowWins >= FAIL_WINDOWS;
 
     // 3. temperatures
     bool hot = (inletValid && t > T_HIGH_C) || (exhaustValid && ex > T_EXHAUST_MAX_C);
     if (loadValid && ld >= T_LOAD_MAX_C) loadLatch = true;
     if (loadValid && ld < T_LOAD_MAX_C - 10) loadLatch = false;
-    bool cool = inletValid && exhaustValid && loadValid && t < T_RESET_C && ex < T_EXHAUST_MAX_C - 5;
+    bool cool = inletValid && exhaustValid && (loadValid || !HAS_LOAD_PROBE) && t < T_RESET_C && ex < T_EXHAUST_MAX_C - 5;
     bool trouble = fanFailed || hot || sensorFault || loadLatch;
 
     // 4. local state machine
@@ -333,11 +451,14 @@ void controlTask(void *) {
     const int fixed = fanRequest.load();
     int duty;
     if (learning) duty = SND_DUTY[learnStep];
-    else if (protect || !inletValid || !exhaustValid || !loadValid) duty = 100;
+    else if (protect || !inletValid || !exhaustValid || (HAS_LOAD_PROBE && !loadValid)) duty = 100;
     else if (!fixed) {
       float x = constrain((inletC - T_LOW_C) / (T_HIGH_C - T_LOW_C), 0.0f, 1.0f);
       duty = FAN_MIN_DUTY + (int)(x * (100 - FAN_MIN_DUTY));
     } else duty = fixed;
+#if !BACKUP_HAS_TACH
+    if (judge.measuring) duty = 100;                   // the first seconds at full speed: learns one fan's current
+#endif
     if (abs(duty - fanDuty.load()) >= 3) { lastDutyChange = millis(); soundAvg = NAN; oddSecs = 0; }
     if (duty > fanDuty + 20) fanSince = millis();      // big speed-up: give the fan time before judging RPM
     fanDuty = duty;
@@ -350,8 +471,8 @@ void controlTask(void *) {
     portENTER_CRITICAL(&heatLock);
     HeatRequest requested = heatRequest;
     portEXIT_CRITICAL(&heatLock);
-    bool safeToHeat = heaterOutputOk && heaterMeter && fanMeter && !protect && !learning && !hot
-                      && inletValid && exhaustValid && loadValid && fanRpm >= FAN_FAIL_RPM;
+    bool safeToHeat = HEATER_ALLOWED && heaterOutputOk && heaterMeter && fanMeter && !protect && !learning && !hot
+                      && inletValid && exhaustValid && loadValid && fanTurning;
     bool leaseExpired = requested.duty > 0 && millis() - requested.at > HEATER_LEASE_MS;
     if (disarmRequest.exchange(false) || !safeToHeat || leaseExpired || !netOk) {
       heaterArmed = false;
@@ -371,12 +492,12 @@ void controlTask(void *) {
 
     // 7. sound check, only in NORMAL with the backup off, against what was learned for this fan speed:
     //    level (louder or quieter than normal) and 2-7 kHz energy (bearing wear, rubbing, imbalance)
-    toneExpHz = fanRpm / 60.0f * FAN_BLADES;          // blade-pass frequency the fan should produce
+    toneExpHz = FAN_HAS_TACH ? fanRpm / 60.0f * FAN_BLADES : NAN;          // blade-pass frequency the fan should produce
     float expLevel = expectedAt(sndBase, fanDuty), expHf = expectedAt(hfBase, fanDuty);
     soundDev = isnan(expLevel) ? NAN : soundDb - expLevel;
     hfDev = isnan(expHf) ? NAN : hfDb - expHf;
     bool check = soundValid && state == NORMAL && !learning && !backupOn
-                 && fanRpm >= FAN_FAIL_RPM && millis() - lastDutyChange >= SPINUP_MS;
+                 && fanTurning && millis() - lastDutyChange >= SPINUP_MS;
     bool levelOdd = check && !isnan(soundDev) && fabs(soundDev) > SOUND_DEV_DB;
     bool hfOdd = check && !isnan(hfDev) && hfDev > SOUND_HF_DEV_DB;
     oddSecs = (levelOdd || hfOdd) ? oddSecs + 1 : 0;
@@ -419,8 +540,15 @@ void buildTelemetry(char *out, size_t len, uint32_t sampleSeq) {
   d["state"] = (int)state;            d["state_name"] = STATE_NAME[state];
   putNum(d, "inlet_c", inletC);       putNum(d, "hum", hum);
   putNum(d, "outlet_c", exhaustC);    putNum(d, "load_c", loadC);
-  d["fan_rpm"] = (int)fanRpm;         d["fan_pwm"] = (int)fanDuty;      d["fan_failed"] = fanFailed ? 1 : 0;
-  d["backup_on"] = backupOn ? 1 : 0;  d["backup_rpm"] = (int)bkRpm;     d["backup_failed"] = backupFailed ? 1 : 0;
+  d["fan_run"] = fanTurning ? 1 : 0;  d["fan_pwm"] = (int)fanDuty;      d["fan_failed"] = fanFailed ? 1 : 0;
+  d["backup_on"] = backupOn ? 1 : 0;  d["backup_run"] = bkTurning ? 1 : 0;  d["backup_failed"] = backupFailed ? 1 : 0;
+#if FAN_HAS_TACH
+  d["fan_rpm"] = (int)fanRpm;
+#endif
+#if BACKUP_HAS_TACH
+  d["backup_rpm"] = (int)bkRpm;
+#endif
+  putNum(d, "fan_ma", fanMa);
   d["heater_pwm"] = heaterDuty.load();
   d["heater_armed"] = heaterArmed.load() ? 1 : 0;
   d["applied_seq"] = appliedSeq.load();
@@ -464,7 +592,13 @@ void buildBuffered(const Rec &r, char *out, size_t len) {   // the main fields o
   d["state"] = r.state;
   putNum(d, "inlet_c", unx(r.inlet, 100));  putNum(d, "outlet_c", unx(r.outlet, 100));
   putNum(d, "load_c", unx(r.load, 100));    putNum(d, "hum", unx(r.hum, 10));
-  d["fan_rpm"] = r.fanRpm;  d["fan_pwm"] = r.fanPwm;  d["backup_rpm"] = r.bkRpm;  d["heater_pwm"] = r.heaterPwm;
+  d["fan_pwm"] = r.fanPwm;  d["heater_pwm"] = r.heaterPwm;
+#if FAN_HAS_TACH
+  d["fan_rpm"] = r.fanRpm;
+#endif
+#if BACKUP_HAS_TACH
+  d["backup_rpm"] = r.bkRpm;
+#endif
   putNum(d, "heater_w", unx(r.heaterW, 100));  putNum(d, "fan_w", unx(r.fanW, 100));
   putNum(d, "sound_db", unx(r.soundDb, 10));   putNum(d, "hf_db", unx(r.hfDb, 10));
   d["fan_failed"] = r.flags & 1;  d["backup_on"] = r.flags >> 1 & 1;  d["backup_failed"] = r.flags >> 2 & 1;
@@ -583,8 +717,12 @@ void setup() {
   pinMode(PIN_DOOR_REAR, INPUT_PULLUP);
   pinMode(PIN_FAN_TACH, INPUT);                         // 34 and 35 are input-only: external 10 kOhm pull-ups
   pinMode(PIN_BK_TACH, INPUT);
+#if FAN_HAS_TACH
   attachInterrupt(digitalPinToInterrupt(PIN_FAN_TACH), onFanTach, FALLING);
+#endif
+#if BACKUP_HAS_TACH
   attachInterrupt(digitalPinToInterrupt(PIN_BK_TACH), onBkTach, FALLING);
+#endif
   ledcAttach(PIN_FAN_PWM, 25000, 8);
   setFan(100);                                          // start at full speed
   pinMode(PIN_HEATER, OUTPUT);
@@ -594,17 +732,18 @@ void setup() {
 
   Wire.begin(PIN_SDA, PIN_SCL);
   shtOk = sht31.begin(0x44);
-  inaHeaterOk = inaHeater.begin();
+  inaHeaterOk = HAS_HEATER_METER && inaHeater.begin();
   inaFanOk = inaFan.begin();
   if (inaHeaterOk) inaAverage(INA_HEATER_ADDR);         // the heater is PWM: average, don't sample
   if (inaFanOk) inaAverage(INA_FAN_ADDR);
   if (!shtOk) Serial.println("SHT31 missing");
-  if (!inaHeaterOk) Serial.println("INA219 heater missing");
+  if (HAS_HEATER_METER && !inaHeaterOk) Serial.println("INA219 heater missing");
+  if (!HEATER_ALLOWED) Serial.println("Heater locked off: this rack has no plate probe or no heater meter");
   if (!inaFanOk) Serial.println("INA219 fan missing");
   ds18.begin();
   exhaustFound = ds18.getAddress(exhaustRom, DS_EXHAUST_IDX);
   loadFound = ds18.getAddress(loadRom, DS_LOAD_IDX);
-  Serial.printf("DS18B20 sensors found: %d (expected 2)\n", ds18.getDeviceCount());
+  Serial.printf("DS18B20 sensors found: %d (expected %d)\n", ds18.getDeviceCount(), HAS_LOAD_PROBE ? 2 : 1);
   ds18.setWaitForConversion(false);
   ds18.requestTemperatures();
   i2s.setPins(PIN_MIC_SCK, PIN_MIC_WS, -1, PIN_MIC_SD);

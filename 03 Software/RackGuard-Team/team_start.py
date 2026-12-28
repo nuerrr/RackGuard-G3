@@ -62,6 +62,7 @@ def main():
                         help="Live-only USB phone session, loopback, separate from Firebase")
     parser.add_argument("--test-push", action="store_true")
     parser.add_argument("--telegram-env", type=Path, help="Reuse a private Telegram settings file")
+    parser.add_argument("--telegram-off", action="store_true", help="Disable Telegram for this session")
     parser.add_argument("--telegram-test", action="store_true", help="Route simulator notifications to the saved chat")
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--stack", type=Path, help="Use a separate stack directory")
@@ -74,21 +75,31 @@ def main():
         parser.error("--test-push requires simulation mode and --api-python")
     if args.telegram_test and (args.mode != "simulation" or not args.telegram_env):
         parser.error("--telegram-test requires simulation mode and --telegram-env")
+    if args.telegram_off and args.telegram_env:
+        parser.error("Choose a Telegram settings file or disable Telegram for this session")
+    if args.telegram_off:
+        os.environ["RG_TELEGRAM_DISABLED"] = "1"
     if args.telegram_env:
         if args.mode == "simulation" and not args.telegram_test:
             parser.error("To send labeled simulator messages, explicitly select --telegram-test")
         if not args.telegram_env.is_file():
             parser.error("The Telegram settings file could not be found")
-        allowed = {"TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID"}
+        required = {"TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID"}
+        allowed = required | {"ALERT_LANG", "AI_PROVIDER", "AI_API_KEY", "AI_MODEL"}
         telegram = dict(
             (key, value.strip()) for key, _, value in
             (line.partition("=") for line in args.telegram_env.read_text(encoding="utf-8-sig").splitlines())
-            if key in allowed or key.startswith(("TG_CHAT_", "TG_LANG_")) or key == "ALERT_LANG"
+            if key in allowed or key.startswith(("TG_CHAT_", "TG_LANG_"))
         )
-        if not all(telegram.get(key) for key in allowed):
+        if not all(telegram.get(key) for key in required):
             parser.error("The Telegram settings file needs TELEGRAM_TOKEN and TELEGRAM_CHAT_ID")
+        if telegram.get("AI_PROVIDER") and (telegram["AI_PROVIDER"] not in {"gemini", "anthropic"}
+                                            or not telegram.get("AI_API_KEY")):
+            parser.error("An optional AI provider needs a supported AI_PROVIDER and a private AI_API_KEY")
         if args.telegram_test:
             os.environ["RG_TELEGRAM_TEST_CHAT"] = telegram["TELEGRAM_CHAT_ID"]
+        for key in ("AI_PROVIDER", "AI_API_KEY", "AI_MODEL"):
+            telegram.setdefault(key, "")
         os.environ.update(telegram)
     if args.simulate:
         import fake_racks

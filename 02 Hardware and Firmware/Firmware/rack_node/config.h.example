@@ -12,6 +12,8 @@
 // ---- sensors (results of steps 1.3 and 1.4) ----
 #define INA_HEATER_ADDR  0x40    // INA219 A: heater branch (IT load)
 #define INA_FAN_ADDR     0x41    // INA219 B: fan branch (A0 pad bridged)
+#define HAS_LOAD_PROBE   1       // 0 = this rack has no DS18B20 on the heater plate (then the heater stays locked off)
+#define HAS_HEATER_METER 1       // 0 = this rack has one INA219 only, in the fan branch (heater locked off)
 #define DS_EXHAUST_IDX   0       // DS18B20 index of the exhaust-air sensor
 #define DS_LOAD_IDX      1       // DS18B20 index of the sensor on the heater plate
 // ---- control ----
@@ -22,7 +24,10 @@
 #define HEATER_LEASE_MS 15000
 #define HEATER_MAINS_MAX 30
 #define T_LOAD_MAX_C     80.0f   // heater plate limit: heater cut (90 C thermal fuse is the hardware backup)
-#define FAN_MIN_DUTY     30      // % - lowest speed at which your fan still turns (step 1.5)
+#define FAN_MIN_DUTY     50      // % - lowest speed at which your fan still turns (step 1.5)
+#define FAN_HAS_TACH     1       // MAIN fan: 1 = big fan with a speed wire (RPM), 0 = small fan without RPM
+#define BACKUP_HAS_TACH  0       // BACKUP fan: the same choice. 0 = judged by the INA219 current
+#define FAN_RUN_MA       6.0f    // only with FAN_HAS_TACH 0: fan branch above this = a fan is turning (check with fan_ma)
 #define FAN_FAIL_RPM     200     // primary below this = not turning
 #define BACKUP_OK_RPM    500     // backup must reach this to count as working
 #define FAIL_WINDOWS     2       // consecutive 1 s windows needed to confirm a fan fault

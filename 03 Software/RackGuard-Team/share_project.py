@@ -1,5 +1,6 @@
 """Make a fresh handoff of the current app, code and Windows runtime."""
 
+import argparse
 import os
 import re
 import tempfile
@@ -35,7 +36,7 @@ def skip(file, relative, apk):
         return file != apk
     if name in PRIVATE_FILES or file.suffix.lower() in PRIVATE_SUFFIXES or name.endswith(".local"):
         return True
-    if name.startswith(".env") and name != ".env.example":
+    if (name.startswith(".env") and name != ".env.example") or name.endswith(".env"):
         return True
     bundled = ("runtime", "native", "deps")
     if file.suffix.lower() in {".pem", ".crt", ".cer"} and not any(part in bundled for part in relative.parts):
@@ -66,14 +67,16 @@ def project_files(apk):
                 yield file
 
 
-def make_zip():
+def make_zip(output=None):
     if not (GRAFANA_ASSETS / "assets-manifest.json").is_file():
         raise ValueError("Grafana frontend assets are missing. Restore native/grafana/public/build.")
     apks = list((PROJECT / "04 Demo").glob("RackGuard-*.apk"))
     if len(apks) != 1:
         raise ValueError("Keep one current RackGuard APK in 04 Demo before exporting.")
-    output = PROJECT.parent / "RackGuard-Team.zip"
-    with tempfile.NamedTemporaryFile(prefix=".rackguard-share-", suffix=".tmp", dir=PROJECT.parent, delete=False) as temp:
+    output = (output or PROJECT.parent / "RackGuard-Team.zip").resolve()
+    if output.suffix.lower() != ".zip" or output.is_relative_to(PROJECT):
+        raise ValueError("Choose a .zip path outside the project folder.")
+    with tempfile.NamedTemporaryFile(prefix=".rackguard-share-", suffix=".tmp", dir=output.parent, delete=False) as temp:
         pending = Path(temp.name)
     try:
         with ZipFile(pending, "w", compression=ZIP_DEFLATED, compresslevel=1) as archive:
@@ -92,7 +95,10 @@ def make_zip():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, help="Optional ZIP path outside the project folder")
+    args = parser.parse_args()
     try:
-        make_zip()
+        make_zip(args.output)
     except (OSError, ValueError) as error:
         raise SystemExit(f"ZIP was not updated. {error}") from None

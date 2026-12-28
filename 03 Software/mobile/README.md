@@ -1,4 +1,4 @@
-# RackGuard for Android 1.5.1
+# RackGuard for Android 1.5.2
 
 Read START HERE.txt and 01 Project Documents / LIVE AND CONNECTIONS.md first.
 Use the supplied local demonstration APK for a rehearsal. No Firebase keys are in it.

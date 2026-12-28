@@ -2,7 +2,7 @@
 
 Three trials under the same conditions, each on the whole cooling system (every rack fan + both AC fans):
   fixed-high  every rack fan fixed at 100 %, AC at 100 %                 (ac_mode "full")
-  fixed-low   every rack fan fixed at FIXED_LOW_FAN %, AC at AC_FIXED_LOW (ac_mode "low", 40 % by default)
+  fixed-low   every rack fan fixed at FIXED_LOW_FAN %, AC at AC_FIXED_LOW (ac_mode "low", 50 % by default)
   automatic   rack fans automatic, smart cooling on the AC               (ac_mode "smart")
 Every rack gets the same heater duty in every trial, so each rack must be armed ("arm" on the rack) first.
 Every measured sample must show the trial's speeds (fixed-high: all 100 %, fixed-low: all below 100 %), no backup
@@ -25,13 +25,22 @@ import paho.mqtt.client as mqtt
 
 RACKS = ("rack_01", "rack_02")
 HEAT_DUTY = 60
-FIXED_LOW_FAN = 30            # % rack fan in "fixed-low"; the rack firmware never goes below its FAN_MIN_DUTY
+FIXED_LOW_FAN = 50            # % rack fan in "fixed-low"; the rack firmware never goes below its FAN_MIN_DUTY
 LIMIT_C = 27.0
 AC_MIN_RPM = 500              # set with --ac-min-rpm to the AC_ON_RPM measured for your fans
 SETTLE_SECONDS = 5 * 60
 MEASURE_SECONDS = 30 * 60
-RACK_FIELDS = ("inlet_c", "outlet_c", "load_c", "heater_pwm", "fan_w", "fan_pwm", "fan_rpm", "sound_db")
-POWER_FIELDS = ("supply_w", "supply_pwm", "supply_rpm")
+RACK_FIELDS = ("inlet_c", "outlet_c", "load_c", "heater_pwm", "fan_w", "fan_pwm", "sound_db")
+POWER_FIELDS = ("supply_w", "supply_pwm")
+
+
+def cooling_turns(power):
+    """Every AC fan that is switched on must turn: from its run flag (fans without a speed wire) or its RPM."""
+    units = [u for u in (1, 2) if power.get(f"ac{u}_on") == 1]
+    return bool(units) and all(power[f"ac{u}_run"] == 1 if f"ac{u}_run" in power else
+                               (power.get(f"ac{u}_rpm") or 0) >= AC_MIN_RPM for u in units)
+
+
 TESTS = (                     # name, rack fan command, AC mode, speeds every measured sample must show
     ("fixed-high", {"fan_mode": "fixed", "fan_pwm": 100}, "full", "high"),
     ("fixed-low", {"fan_mode": "fixed", "fan_pwm": FIXED_LOW_FAN}, "low", "low"),
@@ -113,7 +122,7 @@ class Trial:
                 raise RuntimeError(f"{node}: {', '.join(problems)}")
         if any(type(power.get(k)) not in (int, float) or not isfinite(power[k]) for k in POWER_FIELDS):
             raise RuntimeError("Incomplete cooling measurements")
-        if power.get("mains_ok") != 1 or power.get("sensor_fault") != 0 or power["supply_rpm"] < AC_MIN_RPM:
+        if power.get("mains_ok") != 1 or power.get("sensor_fault") != 0 or not cooling_turns(power):
             raise RuntimeError("Cooling node check failed (mains, sensors or AC not turning)")
         return racks, power
 

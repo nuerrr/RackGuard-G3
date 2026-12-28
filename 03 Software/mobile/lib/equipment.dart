@@ -34,11 +34,15 @@ class EquipmentTile extends StatelessWidget {
         ? <String>[]
         : [
             if (unit != null && liveNumber(node, '${unit}_rpm') != null)
-              valueFor('${unit}_rpm', liveNumber(node, '${unit}_rpm')),
+              valueFor('${unit}_rpm', liveNumber(node, '${unit}_rpm'))
+            else if (unit != null && liveNumber(node, '${unit}_run') != null)
+              valueFor('${unit}_run', liveNumber(node, '${unit}_run')),
             if (isRack(node)) ...[
               if (inlet != null) 'Inlet ${valueFor('inlet_c', inlet)}',
               if (liveNumber(node, 'fan_rpm') case final num rpm)
-                valueFor('fan_rpm', rpm),
+                valueFor('fan_rpm', rpm)
+              else if (liveNumber(node, 'fan_run') case final num run)
+                'Fan ${valueFor('fan_run', run).toLowerCase()}',
             ],
             if ((node['id'] == 'room'
                     ? liveNumber(node, 'temperature_c')
@@ -196,7 +200,16 @@ List<Widget> nodeDetails(
   final keys = power
       ? <String>[]
       : rack
-      ? ['fan_failed', 'fan_rpm', 'backup_on', 'backup_rpm', 'outlet_c']
+      ? [
+          'fan_failed',
+          if (liveNumber(node, 'fan_rpm') != null) 'fan_rpm' else 'fan_run',
+          'backup_on',
+          if (liveNumber(node, 'backup_rpm') != null)
+            'backup_rpm'
+          else
+            'backup_run',
+          'outlet_c',
+        ]
       : [
           'temperature_c',
           'temp',
@@ -343,7 +356,7 @@ List<Widget> predictionSummary(Record predictions) {
           Text(
             health < 0
                 ? valueFor('fan_health_pct', health)
-                : '${digits(health)}% of learned fan speed',
+                : '${digits(health)}% of normal fan condition',
           ),
         ],
       ],

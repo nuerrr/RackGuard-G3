@@ -1,9 +1,9 @@
-RACKGUARD TEAM PROJECT  |  1.5.1  |  UPDATE 3
+RACKGUARD TEAM PROJECT  |  1.5.2  |  UPDATE 5
 
 Use this folder for future edits, testing and sharing.
 
 RUN THE PHONE DEMO
-1. Install 04 Demo > RackGuard-1.5.1.apk on Android.
+1. Install 04 Demo > RackGuard-1.5.2.apk on Android.
 2. Plug in the phone with a USB data cable. Enable USB debugging and tap
    Allow on the phone when Android asks to authorize this laptop.
 3. Run 04 Demo > Start USB Simulator.cmd. Keep that window open.
@@ -18,7 +18,7 @@ RUN THE PHONE DEMO
    Press Ctrl+C in the simulator window to stop.
 
 PHONE CHECKS
-Capture Settings (1.5.1), Equipment > Cooling (solid Full cooling),
+Capture Settings (1.5.2), Equipment > Cooling (solid Full cooling),
 Equipment > Rack 2 (five-minute forecast) and Home during fault 2
 before acknowledgement. Allow a few minutes for fresh predictions.
 Keep login codes, passwords and private settings off camera.
@@ -28,6 +28,8 @@ Choose one laptop before sharing network settings. Keep the project at
 the same location on that laptop. Use its actual private adapter IPv4 and
 the Hardware MQTT port it prints. Give each owner only her own login.
 Read LIVE AND CONNECTIONS.md for the original Room Sensor adapter option.
+For team alerts see 01 Project Documents > UPDATE 5 HANDOFF.md. Run
+04 Demo > Configure Telegram Group.cmd on the chosen live laptop.
 Demo Heat and Cost Test can turn on physical heaters. Keep them closed
 during simulation. Use only after supervised hardware commissioning.
 

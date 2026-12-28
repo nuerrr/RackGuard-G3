@@ -128,6 +128,9 @@ String titleFor(String field) =>
       'humidity_pct': 'Relative humidity',
       'hum': 'Relative humidity',
       'fan_rpm': 'Main fan speed',
+      'fan_run': 'Main fan motion',
+      'backup_run': 'Backup fan motion',
+      'fan_ma': 'Fan current',
       'backup_rpm': 'Backup fan speed',
       'backup_on': 'Backup fan',
       'fan_failed': 'Main fan',
@@ -179,6 +182,7 @@ String valueFor(String name, dynamic value) {
   if (name == 'mains_ok') return n == 1 ? 'Available' : 'Lost';
   if (name == 'fan_auto') return n == 1 ? 'Automatic' : 'Manual';
   if (name.endsWith('_on')) return n == 1 ? 'On' : 'Off';
+  if (name.endsWith('_run')) return n == 1 ? 'Running' : 'Not running';
   if (name.endsWith('_alarm') ||
       name.endsWith('_failed') ||
       name == 'sensor_fault' ||
@@ -192,6 +196,7 @@ String valueFor(String name, dynamic value) {
     _ when name.endsWith('_c') => ' °C',
     _ when name.endsWith('_rpm') => ' RPM',
     _ when name.endsWith('_w') => ' W',
+    _ when name.endsWith('_ma') => ' mA',
     _ when name.endsWith('_wh') => ' Wh',
     _ when name.endsWith('_egp') => ' EGP',
     _ when name.endsWith('_pct') || name.endsWith('_pwm') => '%',

@@ -421,7 +421,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Nothing in this period"
+          "noValue": "-"
         },
         "overrides": [
           {
@@ -472,6 +472,10 @@
               {
                 "id": "unit",
                 "value": "s"
+              },
+              {
+                "id": "displayName",
+                "value": "after"
               }
             ]
           },
@@ -516,6 +520,42 @@
                 "value": {
                   "type": "color-background"
                 }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "_time"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "time"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rule"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "what"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "recipients"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "sent to"
               }
             ]
           }

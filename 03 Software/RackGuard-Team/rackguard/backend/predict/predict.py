@@ -27,10 +27,11 @@ from sklearn.ensemble import IsolationForest
 
 log = logging.getLogger("predict")
 FEATURES = ("inlet_c", "outlet_c", "fan_rpm", "fan_w", "heater_w", "sound_db", "hf_db")
+CORE = ("inlet_c", "outlet_c", "fan_w")            # a rack may lack the speed wire, heater meter or microphone, not these
 FLAGS = ("state", "fan_failed", "backup_on", "learning", "sensor_fault")
-RACK_FIELDS = FEATURES + FLAGS + ("fan_pwm", "hf_dev_db")
-AC_FIELDS = ("delta_c", "supply_pwm", "supply_rpm", "ac1_on", "ac2_on", "sensor_fault")
-FLOORS = (0.5, 0.5, 50, 0.1, 0.5, 1, 1)
+RACK_FIELDS = FEATURES + FLAGS + ("fan_pwm", "hf_dev_db", "fan_run")
+AC_FIELDS = ("delta_c", "supply_pwm", "supply_rpm", "ac1_on", "ac2_on", "sensor_fault", "ac1_run", "ac2_run")
+FLOORS = dict(zip(FEATURES, (0.5, 0.5, 50, 0.1, 0.5, 1, 1)))
 RACK_ID = re.compile(r"rack_[0-9]{2,}")
 LIMIT_C = 27.0
 HORIZON_MIN = 5                    # how far ahead the saved temperature forecast looks
@@ -71,7 +72,11 @@ def complete(row, fields):
 
 
 def healthy(row):
-    return all(row.get(key) == 0 for key in FLAGS) and (row.get("fan_rpm") or 0) > 0
+    return all(row.get(key) == 0 for key in FLAGS) and ((row.get("fan_rpm") or 0) > 0 or row.get("fan_run") == 1)
+
+
+def supply_turning(row):
+    return row.get("ac1_run") == 1 or row.get("ac2_run") == 1 or (row.get("supply_rpm") or 0) >= 200
 
 
 def pwm_bin(pwm):
@@ -102,8 +107,11 @@ def forecast(fit, limit, min_rate):
 
 
 class Baseline:
-    def __init__(self, samples):
+    def __init__(self, samples, names=FEATURES):
         self.samples = samples
+        self.names = tuple(names)
+        power = self.names.index("fan_w")
+        speed = self.names.index("fan_rpm") if "fan_rpm" in self.names else None
         self.curve = {}
         groups = {}
         for row in samples:
@@ -111,15 +119,24 @@ class Baseline:
         for duty, readings in groups.items():
             if len(readings) >= 3:
                 self.curve[duty] = (
-                    float(np.median([r[2] for r in readings])),
-                    float(np.median([r[3] / r[2] for r in readings])),
+                    float(np.median([r[power if speed is None else speed] for r in readings])),
+                    1.0 if speed is None else float(np.median([r[power] / r[speed] for r in readings])),
                 )
         features = np.array([r[:-1] for r in samples])
         self.median = np.median(features, axis=0)
-        self.mad = np.maximum(np.median(np.abs(features - self.median), axis=0) * 1.4826, FLOORS)
+        self.mad = np.maximum(np.median(np.abs(features - self.median), axis=0) * 1.4826, [FLOORS[n] for n in self.names])
         self.forest = IsolationForest(n_estimators=200, contamination="auto", random_state=0).fit(features)
 
+    def power_ratio(self, readings):
+        """Fan power now against the learned power at the same duty, in %, for fans without a speed wire."""
+        found = [(row["fan_w"], self.curve.get(pwm_bin(row["fan_pwm"]))) for row in readings
+                 if healthy(row) and complete(row, ("fan_pwm", "fan_w"))]
+        ratios = [100 * watts / nominal[0] for watts, nominal in found if nominal and nominal[0] > 0]
+        return float(np.median(ratios)) if len(ratios) >= 3 else None
+
     def fan_ratios(self, readings):
+        if "fan_rpm" not in self.names:
+            return None
         ratios = []
         for row in readings:
             if not healthy(row) or not complete(row, ("fan_pwm", "fan_rpm", "fan_w")):
@@ -132,11 +149,11 @@ class Baseline:
         return None
 
     def anomaly(self, row):
-        x = np.array([row[name] for name in FEATURES], dtype=float)
+        x = np.array([row[name] for name in self.names], dtype=float)
         score = float(-self.forest.score_samples([x])[0])
         z = np.abs((x - self.median) / self.mad)
         worst = int(np.argmax(z))
-        return score, float(z[worst]), FEATURES[worst]
+        return score, float(z[worst]), self.names[worst]
 
 
 @dataclass
@@ -249,10 +266,16 @@ def rack_metrics(rows, last, baseline, now, policy, fine=()):
             result.metrics.update(fan_health_pct=speed, fan_w_per_rpm_pct=watts)
             if speed <= 90 or watts >= 115:
                 result.conditions["fan_wear"] = f"Primary fan is at {speed:.0f}% of its learned RPM and {watts:.0f}% of its learned power per RPM at comparable duty. Inspect the fan."
+        power = None if "fan_rpm" in baseline.names else baseline.power_ratio([r for r in rows if now - 180 <= r["t"] <= now])
+        if power is not None:
+            # 100 % = draws the same power as when it was healthy; more or less than normal both lower it
+            result.metrics.update(fan_power_pct=power, fan_health_pct=min(power, 10000 / power) if power > 0 else 0.0)
+            if power <= 75 or power >= 130:
+                result.conditions["fan_wear"] = f"Primary fan uses {power:.0f}% of its learned power at comparable duty. Inspect the fan."
         # A fan speed that was never learned is not a fault, so it is not judged.
         known_speed = valid(last.get("fan_pwm")) and pwm_bin(last["fan_pwm"]) in baseline.curve
         result.metrics["outside_learning"] = int(not known_speed)
-        if known_speed and complete(last, FEATURES):
+        if known_speed and complete(last, baseline.names):
             score, z, worst = baseline.anomaly(last)
             result.metrics.update(anomaly_score=score, max_z=z, unusual_field=worst)
             if (score > 0.68 or z > 6) and not hot:
@@ -262,9 +285,9 @@ def rack_metrics(rows, last, baseline, now, policy, fine=()):
 
 def ac_metrics(rows, last, now, policy):
     result = Evaluation(dict(eta_ac_weak_min=-1.0))
-    if last.get("sensor_fault") != 0 or (last.get("supply_rpm") or 0) < 200 or not complete(last, ("supply_pwm", "delta_c", "ac1_on", "ac2_on")):
+    if last.get("sensor_fault") != 0 or not supply_turning(last) or not complete(last, ("supply_pwm", "delta_c", "ac1_on", "ac2_on")):
         return result
-    comparable = [r for r in rows if r.get("sensor_fault") == 0 and (r.get("supply_rpm") or 0) >= 200
+    comparable = [r for r in rows if r.get("sensor_fault") == 0 and supply_turning(r)
                   and (r.get("ac1_on"), r.get("ac2_on")) == (last["ac1_on"], last["ac2_on"])
                   and valid(r.get("supply_pwm")) and abs(r["supply_pwm"] - last["supply_pwm"]) <= 10]
     fit = trend(comparable, "delta_c", now, 20)
@@ -335,33 +358,37 @@ class Predictor:
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 rows = data["samples"]
+                names = tuple(data["features"])
                 if (data["version"] == 1 and data["dataset"] == self.dataset
-                        and data["features"] == list(FEATURES) and self.policy.learn_minutes <= len(rows) <= 1440
-                        and all(len(r) == len(FEATURES) + 1 and all(valid(v) for v in r) and r[2] > 0 for r in rows)):
-                    self.models[node] = Baseline(rows)
+                        and names == tuple(f for f in FEATURES if f in names) and set(CORE) <= set(names) and self.policy.learn_minutes <= len(rows) <= 1440
+                        and all(len(r) == len(names) + 1 and all(valid(v) for v in r) and r[2] > 0 for r in rows)):
+                    self.models[node] = Baseline(rows, names)
                     log.info("%s loaded normal-running model", node)
                     return self.models[node]
             except (OSError, ValueError, TypeError, KeyError):
                 log.warning("%s model cache could not be used", node)
 
         readings = self.source.rows(node, RACK_FIELDS, max(now - 86400, self.since(node)), now)
+        usable = [r for r in readings if healthy(r)]
+        names = tuple(f for f in FEATURES if f in CORE or
+                      sum(valid(r.get(f)) for r in usable) >= 0.9 * max(1, len(usable))) if usable else FEATURES
         healthy_minutes = {int(r["t"] // 60): r for r in readings
-                           if healthy(r) and complete(r, (*FEATURES, "fan_pwm")) and 0 < r["fan_w"]}
+                           if healthy(r) and complete(r, (*names, "fan_pwm")) and 0 < r["fan_w"]}
         speeds = {}
         for r in healthy_minutes.values():
             speeds[pwm_bin(r["fan_pwm"])] = speeds.get(pwm_bin(r["fan_pwm"]), 0) + 1
         self.progress[node] = (len(healthy_minutes), sum(count >= 3 for count in speeds.values()))
         if len(healthy_minutes) < self.policy.learn_minutes:
-            missing = sorted({f for r in readings[-10:] for f in (*FEATURES, "fan_pwm") if not valid(r.get(f))})
+            missing = sorted({f for r in readings[-10:] for f in (*names, "fan_pwm") if not valid(r.get(f))})
             log.info("%s learning normal running, %d/%d minutes, fan speeds %s%s", node, len(healthy_minutes),
                      self.policy.learn_minutes, sorted(speeds), f", missing readings: {', '.join(missing)}" if missing else "")
             return None
-        samples = [[r[name] for name in (*FEATURES, "fan_pwm")] for r in healthy_minutes.values()]
-        result = Baseline(samples)
+        samples = [[r[name] for name in (*names, "fan_pwm")] for r in healthy_minutes.values()]
+        result = Baseline(samples, names)
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"version": 1, "dataset": self.dataset, "features": FEATURES,
+            tmp.write_text(json.dumps({"version": 1, "dataset": self.dataset, "features": names,
                                        "samples": samples}, allow_nan=False), encoding="utf-8")
             tmp.replace(path)
         except OSError:

@@ -30,6 +30,7 @@ FIELDS = {
     "supply_w": (0, 60), "supply_c": (-10, 80), "return_c": (-10, 80),
     "delta_c": (-40, 40), "ac_state": (0, 2), "supply_pwm": (0, 100),
     "ac1_rpm": (0, 10000), "ac2_rpm": (0, 10000), "ac1_w": (0, 60), "ac2_w": (0, 60),
+    "ac1_ma": (-50, 5000), "ac2_ma": (-50, 5000), "fan_ma": (-50, 5000),
     "temp": (-10, 80), "temperature_c": (-10, 80), "temperature_max_c": (-10, 80),
     "humidity_pct": (0, 100), "rssi_dbm": (-120, 0),
     "buf_count": (0, 1000), "buf_dropped": (0, 10**9), "stale_cmds": (0, 10**9),
@@ -40,8 +41,17 @@ ENUMS = {"state", "ac_state", "sound_cause", "applied_seq"}
 FLAGS = {
     "door", "door_front", "door_rear", "door_open", "main_door", "fan_failed", "backup_on",
     "backup_failed", "sound_abnormal", "learning", "fan_auto", "workload", "ac1_on", "ac2_on",
-    "ac1_alarm", "ac2_alarm", "sensor_fault", "mains_ok", "buffered", "heater_armed", "sensor_ok",
+    "ac1_run", "ac2_run", "fan_run", "backup_run", "ac1_alarm", "ac2_alarm", "sensor_fault", "mains_ok", "buffered", "heater_armed", "sensor_ok",
 }
+
+
+def turning(data, run, rpm, minimum):
+    """Is this fan turning? True, False, or None when the node did not say.
+    Fans without a speed wire report only the run flag (judged from their measured current); others report RPM."""
+    if data.get(run) in (0, 1):
+        return data[run] == 1
+    value = data.get(rpm)
+    return None if value is None else value >= minimum
 
 
 def object_payload(payload):

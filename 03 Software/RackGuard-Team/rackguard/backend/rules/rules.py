@@ -11,7 +11,7 @@ import requests
 import paho.mqtt.client as mqtt
 from influxdb_client import InfluxDBClient, Point
 from influxdb_client.client.write_api import SYNCHRONOUS
-from telemetry import ROOM_ONLY, SIMULATION, object_payload, permitted_node, telemetry
+from telemetry import ROOM_ONLY, SIMULATION, object_payload, permitted_node, telemetry, turning
 import routing
 import agent
 
@@ -55,7 +55,7 @@ AC_CHECK_S = 120
 RACK_LIMIT_W = float(os.getenv("RACK_LIMIT_W", "30"))  # simulated DC supply limit per rack, W
 # ---- smart cooling: the "AC" follows the hottest rack instead of running at full power ----
 AC_TARGET_LOW, AC_TARGET_HIGH = 24.0, 25.5           # keep the hottest inlet in this band (below the 27 C limit)
-SUPPLY_MIN = 40                                      # % - same floor as the power node
+SUPPLY_MIN = 50                                      # % - same floor as the power node
 AC_FIXED_LOW = int(os.getenv("AC_FIXED_LOW", str(SUPPLY_MIN)))  # % - AC speed in "low" mode (three-way test "Fixed low" only)
 AC_STEP_S = 20                                       # one adjustment every 20 s (the power node falls back to 100 % after 60 s of silence)
 # ---- two AC units: lead/lag rotation and automatic switchover (N+1) ----
@@ -137,6 +137,8 @@ def telegram(text, buttons=None, chat=None, silent=False):
     """buttons: list of (label, callback data) shown under the message. chat: None = the NOC chat.
     silent: delivered without a notification sound (info severity)."""
     chat = chat or TG_CHAT
+    if str(chat).startswith("-") and buttons:
+        buttons = [(label, data) for label, data in buttons if data.startswith("ack|")] or None
     test_chat = os.getenv("RG_TELEGRAM_TEST_CHAT", "").strip() if SIMULATION else ""
     if test_chat and TG_TOKEN:
         enqueue(send_telegram, "[SIMULATION TEST] " + text, None, test_chat, silent)
@@ -410,6 +412,18 @@ def record_door(node, field, title, data):
           resolved_text=f"{title} closed")
 
 
+def unit_turning(pw, unit):
+    return turning(pw, f"ac{unit}_run", f"ac{unit}_rpm", AC_OFF_RPM)
+
+
+def supply_turning(pw):
+    """True when at least one cooling fan turns, None when the node did not say."""
+    if "ac1_run" in pw or "ac2_run" in pw:
+        return pw.get("ac1_run") == 1 or pw.get("ac2_run") == 1
+    rpm = num(pw, "supply_rpm")
+    return None if rpm is None else rpm >= AC_OFF_RPM
+
+
 def rack_fan_alert(node, name, data, now):
     """A backup command alone says nothing about whether the fan is turning."""
     key = f"{node}:fan"
@@ -417,10 +431,11 @@ def rack_fan_alert(node, name, data, now):
              and 0 <= now - data.get("ts", now) < routing.COOLING_FRESH_S)
     primary = num(data, "fan_rpm")
     recovered = (fresh and data.get("fan_failed") == 0
-                 and primary is not None and primary >= FAN_FAIL_RPM)
+                 and turning(data, "fan_run", "fan_rpm", FAN_FAIL_RPM) is True)
     if recovered:
         alert(key, node, False, f"{name} primary fan fault.",
-              resolved_text=f"{name} primary fan is running again at {primary:.0f} RPM")
+              resolved_text=f"{name} primary fan is running again"
+              + (f" at {primary:.0f} RPM" if primary is not None else ""))
         return
     if data.get("fan_failed") != 1 and key not in active:
         return
@@ -428,8 +443,10 @@ def rack_fan_alert(node, name, data, now):
     if fresh and data.get("backup_failed") == 1:
         detail = "The backup fan also failed. Inspect both fans immediately."
     elif (fresh and data.get("backup_on") == 1 and data.get("backup_failed") == 0
-          and backup is not None and backup >= BACKUP_OK_RPM):
-        detail = f"Backup fan is running. Check the main fan. Backup speed is {backup:.0f} RPM."
+          and turning(data, "backup_run", "backup_rpm", BACKUP_OK_RPM) is True):
+        detail = "Backup fan is running. Check the main fan."
+        if backup is not None:
+            detail += f" Backup speed is {backup:.0f} RPM."
     else:
         detail = "Backup fan operation is unconfirmed. Check both fans immediately."
     speed = f" ({primary:.0f} RPM)" if fresh and primary is not None else ""
@@ -437,6 +454,12 @@ def rack_fan_alert(node, name, data, now):
     alert(key, node, True, text)
     # Keep the active view and later escalations current during backup spin-up.
     active_details[key] = (node, text)
+
+
+def fan_text(data):
+    if data.get("fan_rpm") is not None:
+        return f"{data['fan_rpm']} RPM"
+    return {1: "running", 0: "stopped"}.get(data.get("fan_run"), "?")
 
 
 def node_label(node):
@@ -517,11 +540,11 @@ def evaluate():
                   resolved_text="Room temperature returned to 27.5 °C or below")
     pw = snap.get("power")
     if pw:
-        rpm = num(pw, "supply_rpm")
-        no_rpm = rpm is not None and rpm < AC_OFF_RPM
+        blowing = supply_turning(pw)
+        no_rpm = blowing is False
         delta = num(pw, "delta_c")
         good_inlets = [v for v in inlets.values() if v is not None]
-        weak = (rpm is not None and rpm >= AC_OFF_RPM and pw.get("sensor_fault") == 0
+        weak = (blowing is True and pw.get("sensor_fault") == 0
                 and delta is not None and delta < AC_DELTA_C and supply_cmd == 100
                 and bool(good_inlets) and max(good_inlets) > AC_TARGET_HIGH)
         if held("power:ac_weak", weak, AC_CHECK_S) and len(units_now) == 1:
@@ -587,11 +610,12 @@ def live_power(sample, now):
     return (sample is not None and not sample.get("buffered")
             and all(k in sample for k in ("_t", "ts", "boot", "sess", "seq", "supply_pwm"))
             and all(0 <= now - sample[k] < routing.COOLING_FRESH_S for k in ("_t", "ts"))
-            and all(f"ac{u}_{k}" in sample for u in (1, 2) for k in ("on", "rpm", "alarm")))
+            and all(f"ac{u}_{k}" in sample for u in (1, 2) for k in ("on", "alarm"))
+            and all(unit_turning(sample, u) is not None for u in (1, 2)))
 
 
 class CoolingConfirmation:
-    """Track one accepted mode request against the power node's own tachometers."""
+    """Track one accepted mode request against the power node's own fan measurements (RPM, or fan power without a speed wire)."""
     def __init__(self, body, sample, now):
         self.id, self.mode, self.issued = body["id"], body["mode"], body["issued"]
         self.accepted, self.sent, self.finished = now, None, 0.0
@@ -614,7 +638,7 @@ class CoolingConfirmation:
 
     def running(self, data):
         return (all(data[f"ac{u}_on"] == int(u in self.units) for u in (1, 2))
-                and all(data[f"ac{u}_rpm"] >= AC_OFF_RPM and data[f"ac{u}_alarm"] == 0
+                and all(unit_turning(data, u) and data[f"ac{u}_alarm"] == 0
                         for u in self.units))
 
     def commanded(self, units, speed, now):
@@ -626,7 +650,13 @@ class CoolingConfirmation:
             return
         # Do not attribute an increase that happened before dispatch to this request.
         self.already_full = max(self.baseline["supply_pwm"], self.latest["supply_pwm"]) == 100
-        self.before = {u: max(self.baseline[f"ac{u}_rpm"], self.latest[f"ac{u}_rpm"]) for u in units}
+        self.before = {u: max(self.effort(self.baseline, u), self.effort(self.latest, u)) for u in units}
+
+    @staticmethod
+    def effort(data, unit):
+        """How hard a fan works: its RPM, or its measured power in W when it has no speed wire."""
+        value = data.get(f"ac{unit}_rpm", data.get(f"ac{unit}_w"))
+        return 0.0 if value is None else value
 
     def observe(self, data):
         now = data["_t"]
@@ -651,7 +681,9 @@ class CoolingConfirmation:
             return
         # Two distinct post-command samples. Each duty fan must rise above
         # both the 100 RPM noise floor and a 5% change, even during handover.
-        faster = all(data[f"ac{u}_rpm"] - rpm >= max(100, rpm * 0.05) for u, rpm in self.before.items())
+        # Without a speed wire the measured fan power must rise by 15% and 0.05 W.
+        faster = all(self.effort(data, u) - was >= (max(100, was * 0.05) if f"ac{u}_rpm" in data else max(0.05, was * 0.15))
+                     for u, was in self.before.items())
         if data["supply_pwm"] != 100 or not (self.already_full or faster):
             self.count = 0
             if self.finished:
@@ -686,13 +718,13 @@ def ac_control(snap, racks, pw, now):
     other = 2 if lead == 1 else 1
     # 1. unit health: a unit switched on for AC_SPINUP_S that does not turn has failed
     for u in ((1, 2) if AC_UNITS == 2 else (1,)):
-        on, rpm = pw.get(f"ac{u}_on") == 1, num(pw, f"ac{u}_rpm")
+        on, turns = pw.get(f"ac{u}_on") == 1, unit_turning(pw, u)
         if on and on_since[u] == 0:
             on_since[u] = now
         if not on:
             on_since[u] = 0
-        if on and rpm is not None:
-            if rpm >= AC_OFF_RPM:
+        if on and turns is not None:
+            if turns:
                 spin_fail[u] = False
             elif now - on_since[u] > AC_SPINUP_S:
                 spin_fail[u] = True
@@ -769,7 +801,7 @@ def ac_control(snap, racks, pw, now):
                    "its fault contact is active" if pw.get(f"ac{u}_alarm") == 1 else
                    "turning but not cooling (supply air not colder than return air)")
             other_running = (o in units and not failed[o] and pw.get(f"ac{o}_on") == 1
-                             and pw.get(f"ac{o}_alarm") == 0 and (num(pw, f"ac{o}_rpm") or 0) >= AC_OFF_RPM
+                             and pw.get(f"ac{o}_alarm") == 0 and unit_turning(pw, o) is True
                              and 0 <= now - pw.get("_t", 0) < routing.COOLING_FRESH_S
                              and 0 <= now - pw.get("ts", now) < routing.COOLING_FRESH_S)
             response = f"AC {o} is running." if other_running else "Check standby cooling."
@@ -861,24 +893,24 @@ def account_energy(snap, now):
         return
     it_w, cooling_w = sum(heaters), sum(fans) + supply
     smart = ac_mode == "smart" and all(snap[r].get("fan_auto") == 1 for r in EXPECTED_RACKS)
-    ac_rpm = [num(snap["power"], f"ac{unit}_rpm") for unit in (1, 2)]
+    ac_turns = [unit_turning(snap["power"], unit) for unit in (1, 2)]
     if previous_power is not None:
-        before, prev_it, prev_cooling, was_smart, previous_rpm = previous_power
+        before, prev_it, prev_cooling, was_smart, previous_turns = previous_power
         elapsed = now - before
         if 0 < elapsed <= 10:
             energy["it_wh"] += (prev_it + it_w) / 2 * elapsed / 3600
             interval_cooling = (prev_cooling + cooling_w) / 2 * elapsed / 3600
             energy["cooling_wh"] += interval_cooling
             energy["observed_seconds"] += elapsed
-            for field, prior, current in zip(AC_RUNTIME_FIELDS, previous_rpm, ac_rpm):
+            for field, prior, current in zip(AC_RUNTIME_FIELDS, previous_turns, ac_turns):
                 if prior is not None and current is not None:
-                    fractions = int(prior >= AC_OFF_RPM) + int(current >= AC_OFF_RPM)
+                    fractions = int(prior) + int(current)
                     energy[field] += fractions * elapsed / 7200
             if FULL_COOLING_W > 0 and was_smart and smart:
                 energy["baseline_wh"] += FULL_COOLING_W * elapsed / 3600
                 energy["comparison_cooling_wh"] += interval_cooling
                 energy["comparison_seconds"] += elapsed
-    previous_power = (now, it_w, cooling_w, smart, ac_rpm)
+    previous_power = (now, it_w, cooling_w, smart, ac_turns)
 
     today_point = Point("energy_today").tag("day", today)
     for name, value in {**{key: energy[key] for key in DAILY_FIELDS}, **operating_cost(energy, PRICE_PER_KWH)}.items():
@@ -1206,7 +1238,7 @@ def tool_status():
         if d is None:
             out["racks"][n] = "offline or no fresh data"
             continue
-        r = {k: d.get(k) for k in ("inlet_c", "outlet_c", "fan_rpm", "backup_on", "power_w", "door_front", "door_rear",
+        r = {k: d.get(k) for k in ("inlet_c", "outlet_c", "fan_rpm", "fan_run", "backup_run", "backup_on", "power_w", "door_front", "door_rear",
                                     "fan_failed", "sensor_fault", "sound_abnormal") if d.get(k) is not None}
         st = d.get("state")
         r["state"] = STATE_NAMES[st] if isinstance(st, int) and 0 <= st < 4 else st
@@ -1214,7 +1246,7 @@ def tool_status():
         out["racks"][n] = r
     pw = snap.get("power")
     out["cooling"] = "offline or no fresh data" if pw is None else dict(
-        {k: pw.get(k) for k in ("ac1_rpm", "ac2_rpm", "ac1_alarm", "ac2_alarm", "supply_c", "return_c", "delta_c",
+        {k: pw.get(k) for k in ("ac1_rpm", "ac2_rpm", "ac1_run", "ac2_run", "ac1_alarm", "ac2_alarm", "supply_c", "return_c", "delta_c",
                                 "supply_w", "mains_ok") if pw.get(k) is not None},
         mode=ac_mode, duty_unit=lead, units_on=list(units_now), speed_pct=supply_cmd,
         failed_units=[u for u in (1, 2) if failed[u] or nocool[u]], data_age_s=round(now - pw["_t"]))
@@ -1332,9 +1364,12 @@ def handover_text():
     return "\n".join(lines)
 
 
-def answer_question(question, chat, roles, by):
+def answer_question(question, chat, roles, by, allow_actions=True):
     """Runs in its own thread: model calls take seconds and must not hold up commands or alerts."""
     text, proposals = agent.ask(question, sorted(routing.ROLES[r] for r in roles), TOOLBOX)
+    if not allow_actions and proposals:
+        text += "\nUse Acknowledge on an alert or ask an authorized operator for controls."
+        proposals = []
     buttons, refused = [], []
     for p in proposals[:3]:
         action = AI_ACTIONS.get(p["action"])
@@ -1382,7 +1417,7 @@ def status_text():
         names = ["NORMAL", "FAILOVER", "DEGRADED", "RECOVERY"]
         state = d.get("state")
         lines.append(f"{n}: {names[state] if isinstance(state, int) and 0 <= state < 4 else '?'}, "
-                     f"inlet {d.get('inlet_c', '?')} C, fan {d.get('fan_rpm', '?')} RPM"
+                     f"inlet {d.get('inlet_c', '?')} C, fan {fan_text(d)}"
                      + (", backup ON" if d.get("backup_on") == 1 else "") + (", door OPEN" if d.get("door") == 1 else ""))
     room = snap.get("room")
     if room:
@@ -1428,7 +1463,9 @@ def handle_telegram_update(update):
     source = callback.get("message") if isinstance(callback, dict) else message
     if not TG_CHAT or not isinstance(source, dict):
         return
-    chat = str(source.get("chat", {}).get("id"))
+    chat_info = source.get("chat", {})
+    chat = str(chat_info.get("id"))
+    group = chat_info.get("type") in {"group", "supergroup"} or chat.startswith("-")
     roles = roles_of_chat(chat)
     if not roles:
         return
@@ -1436,6 +1473,11 @@ def handle_telegram_update(update):
     by = actor.get("username") or actor.get("first_name", "operator")
     if callback:
         action, _, argument = callback.get("data", "").partition("|")
+        if group and action != "ack":
+            if callback.get("id"):
+                enqueue(answer_callback, callback["id"])
+            telegram("Use the app or an authorized private chat for equipment controls.", chat=chat)
+            return
         if action == "confirm":
             if callback.get("id"):
                 enqueue(answer_callback, callback["id"])
@@ -1450,6 +1492,13 @@ def handle_telegram_update(update):
         command = words[0].split("@")[0].lower() if words else ""
         argument = words[1] if len(words) > 1 else ""
         action = command.lstrip("/")
+        if group:
+            if not command.startswith("/"):
+                return
+            if command not in {"/status", "/whoami", "/handover", "/ask", "/ack"}:
+                telegram("Team group: /status, /ask <question>, /handover and alert acknowledgements. "
+                         "Use the app or an authorized private chat for equipment controls.", chat=chat)
+                return
         if command == "/status":
             telegram(status_text(), chat=chat)
             return
@@ -1465,7 +1514,8 @@ def handle_telegram_update(update):
             if not question:
                 telegram("Ask a question after /ask, e.g. /ask which rack needs attention?", chat=chat)
                 return
-            threading.Thread(target=answer_question, args=(question, chat, roles, by), daemon=True).start()
+            args = (question, chat, roles, by, False) if group else (question, chat, roles, by)
+            threading.Thread(target=answer_question, args=args, daemon=True).start()
             return
         body = {"/ack": {"ack": argument}, "/retest": {"ac_retest": 1}, "/keep": {"idle_keep": argument},
                 "/report": {"report": 1}, "/mode": {"ac_mode": argument}, "/summary": {"summary": 1},

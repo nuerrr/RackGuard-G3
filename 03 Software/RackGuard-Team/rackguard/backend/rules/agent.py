@@ -40,7 +40,7 @@ TOOLS = [
     ("get_status", "Live status now: each rack (state, inlet, exhaust, fan, backup fan, power, doors, age of data), "
                    "the cooling units, mains, the room node, and open alerts with severity, team, acknowledgement and age.", {}, []),
     ("get_history", "Readings of one node over the last minutes: min, max, last and a few points. Fields include "
-                    "inlet_c, outlet_c, fan_rpm, power_w, heater_w, supply_c, return_c, delta_c, supply_pwm, ac1_rpm, ac2_rpm, "
+                    "inlet_c, outlet_c, fan_rpm, power_w, heater_w, supply_c, return_c, delta_c, supply_pwm, ac1_rpm, ac2_rpm, ac1_w, ac2_w, fan_w, "
                     "temperature_c, humidity_pct, rssi_dbm, sound_dev_db.",
      {"node": {"type": "string", "description": "rack_01, rack_02, power or room"},
       "field": {"type": "string", "description": "telemetry field name"},

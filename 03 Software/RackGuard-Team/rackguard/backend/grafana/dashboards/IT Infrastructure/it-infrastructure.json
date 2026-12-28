@@ -301,7 +301,7 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Primary fan speed ${rack}",
+      "title": "Primary fan ${rack}",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"
@@ -319,12 +319,11 @@
             "type": "influxdb",
             "uid": "influxdb"
           },
-          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"fan_rpm\"))"
+          "query": "node = \"${rack}\"\nonline = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"status\" and r.node == node and r._field == \"online\")\n  |> last() |> findRecord(fn: (key) => true, idx: 0)\nsamples = from(bucket: \"serverroom\")\n  |> range(start: -30s)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and not exists r.history and r.node == node)\n  |> last()\nlatest = samples\n  |> keep(columns: [\"_time\"]) |> group() |> sort(columns: [\"_time\"], desc: true)\n  |> findRecord(fn: (key) => true, idx: 0)\nsamples\n  |> filter(fn: (r) => exists online._value and online._value == 1 and r._time == latest._time and\n       (r._field == \"fan_run\"))"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "rotrpm",
           "color": {
             "mode": "thresholds"
           },
@@ -337,11 +336,28 @@
               },
               {
                 "color": "green",
-                "value": 200
+                "value": 1
               }
             ]
           },
-          "noValue": "No live data"
+          "noValue": "No live data",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Not running",
+                  "color": "red",
+                  "index": 1
+                },
+                "1": {
+                  "text": "Running",
+                  "color": "green",
+                  "index": 0
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
@@ -349,7 +365,7 @@
       "repeat": "rack",
       "repeatDirection": "h",
       "maxPerRow": 4,
-      "description": "Only readings from an online node received in the past 30 seconds are shown."
+      "description": "Only readings from an online node received in the past 30 seconds are shown. Fans without a speed wire are judged by the current they draw."
     },
     {
       "id": 6,
@@ -424,7 +440,7 @@
       "id": 7,
       "title": "Primary fan health ${rack}",
       "type": "gauge",
-      "description": "Measured RPM as a percentage of the rack's learned value at comparable duty.",
+      "description": "The main fan compared with what the AI learned at the same duty: its speed, or its measured power when the fan has no speed wire. 100% is normal.",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"
@@ -605,7 +621,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Fan speed",
+      "title": "Fan power, demand and speed",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"
@@ -623,12 +639,12 @@
             "type": "influxdb",
             "uid": "influxdb"
           },
-          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"fan_rpm\" or r._field == \"backup_rpm\" or r._field == \"fan_pwm\"))\n  |> filter(fn: (r) => r.node =~ /^(${rack:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+          "query": "from(bucket: \"serverroom\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"telemetry\" and (r._field == \"fan_w\" or r._field == \"fan_pwm\" or r._field == \"fan_rpm\" or r._field == \"backup_rpm\"))\n  |> filter(fn: (r) => r.node =~ /^(${rack:regex})$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "rotrpm"
+          "unit": "watt"
         },
         "overrides": [
           {
@@ -646,10 +662,27 @@
                 "value": "right"
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*_rpm.*"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "rotrpm"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
           }
         ]
       },
-      "options": {}
+      "options": {},
+      "description": "Speed in RPM appears only for fans with a speed wire."
     },
     {
       "id": 11,
@@ -1041,7 +1074,8 @@
                 }
               }
             }
-          ]
+          ],
+          "displayName": "${__field.labels.node}"
         },
         "overrides": []
       },
@@ -1139,7 +1173,8 @@
                 }
               }
             }
-          ]
+          ],
+          "displayName": "${__field.labels.node}"
         },
         "overrides": [
           {
