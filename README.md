@@ -1,15 +1,13 @@
 # RackGuard G3
 
-Two ESP32 racks, an ESP8266 cooling controller and the STM32/ESP8266 Room Sensor feed one Windows backend. Android and Grafana show the same readings. This private repository is the team's source of truth.
+Two ESP32 racks, an ESP8266 cooling controller and the STM32/ESP8266 Room Sensor feed one Windows backend. Android and Grafana show the same readings. This repository is the team's source of truth.
 
 ## Run the demo on Windows
 
-For a local **1.5.2 / Update 5** bundle, use the matching APK bundled with it and read
-[Update 5 handoff](01%20Project%20Documents/UPDATE%205%20HANDOFF.md) for team Telegram setup.
-The 1.5.1 release link below is the previous Windows bundle.
+Read the [Update 5 handoff](01%20Project%20Documents/UPDATE%205%20HANDOFF.md) for team Telegram setup.
 
-1. Sign in to GitHub and open [Release 1.5.1](https://github.com/nuerrr/RackGuard-G3/releases/tag/v1.5.1). Under **Assets**, download **RackGuard-Team.zip**. GitHub’s automatic source ZIP lacks the Windows tools and APK.
-2. Extract the full ZIP to a short path such as D:\RG. Open **START HERE.txt**. Install **04 Demo / RackGuard-1.5.1.apk** on Android.
+1. Open [Release 1.5.2](https://github.com/nuerrr/RackGuard-G3/releases/tag/v1.5.2). Under **Assets**, download **RackGuard-Team-1.5.2.zip**. The previous [1.5.1 release](https://github.com/nuerrr/RackGuard-G3/releases/tag/v1.5.1) is still available.
+2. Extract the full ZIP to a short path such as D:\RG. Open **START HERE.txt**. Install **04 Demo / RackGuard-1.5.2.apk** on Android.
 3. For rehearsal, open **04 Demo / Start USB Simulator.cmd** with one authorized phone. Choose **Simulation** on the phone, turn Wi-Fi simulator off and use the current laptop code. USB needs Android Platform Tools. For Wi-Fi rehearsal, use **Start RackGuard Wi-Fi Demo.cmd** instead.
 4. Open **RackGuard Simulator Controls.cmd**. Press **2** for a Rack 2 fan fault, acknowledge in the app, press **1** for recovery and check **Alerts → Alert history**. Use **Reports → Open Grafana** to check the dashboard.
 
