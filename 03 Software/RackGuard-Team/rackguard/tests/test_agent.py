@@ -65,7 +65,103 @@ class AgentTest(unittest.TestCase):
         rules.handle_telegram_update(msg("why is rack 2 hot?"))
         self.assertIn("not set up", self.sent[-1]["text"])
         rules.handle_telegram_update(msg("/status"))
-        self.assertIn("rack_02", self.sent[-1]["text"])
+        self.assertIn("Rack 2: PROTECTING ITSELF, 27.6 °C", self.sent[-1]["text"])
+        self.assertIn("Rack 1: no live readings", self.sent[-1]["text"])
+
+    def test_fan_fault_tells_the_whole_story_without_ai(self):
+        """The main demo: what happened, what the system did, how long is left, what to check, who has it."""
+        rules.latest["rack_02"].update(inlet_c=25.4, fan_failed=1, backup_failed=0, backup_run=1)
+        rules.alert("rack_02:fan", "rack_02", True, "Rack 2 primary fan fault (0 RPM). Backup fan is running.")
+        self.assertEqual(rules.ai_jobs.get_nowait()[0], "rack_02:fan")
+        self.sent.clear()
+        with patch.object(rules, "flux_rows", side_effect=lambda q: [{"_value": 12.0}] if "eta_overheat" in q else []):
+            rules.incident_summary("rack_02:fan", "rack_02", "Rack 2 primary fan fault (0 RPM). Backup fan is running.")
+        text = self.sent[0]["text"]
+        for part in ("25.4 °C", "about 12 min to 27 °C", "backup fan current detected, rotation unverified",
+                     "cooling demand set to", "Check first: the main fan", "Nobody has taken it"):
+            self.assertIn(part, text)
+        self.assertNotIn("{", text)
+        rules.latest["rack_02"]["backup_rpm"] = rules.BACKUP_OK_RPM + 100
+        self.assertIn("RPM measured", rules.situation("rack_02:fan", "rack_02"))
+        del rules.latest["rack_02"]["backup_rpm"]
+        rules.acked["rack_02:fan"] = "menna"
+        rules.latest["rack_02"].update(backup_run=0)
+        story = rules.situation("rack_02:fan", "rack_02")
+        self.assertIn("not confirmed running", story)              # a command is never reported as a result
+        self.assertIn("In charge: menna.", story)
+        rules.alert("rack_02:sensor", "rack_02", True, "Rack 2 sensor fault.")
+        self.assertTrue(rules.ai_jobs.empty())                       # a sensor fault stays one short message
+        self.assertNotIn("main fan", rules.situation("rack_02:sensor", "rack_02"))
+
+    def test_people_teach_the_bot_what_fixed_it(self):
+        rules.alert("rack_02:fan", "rack_02", True, "Rack 2 primary fan fault.")
+        self.now += 260
+        rules.alert("rack_02:fan", "rack_02", False, "Rack 2 primary fan fault.", resolved_text="Rack 2 primary fan is running again")
+        self.assertIn("It took 4 min", self.sent[-1]["text"])
+        self.now += 5
+        rules.handle_telegram_update(msg("/fixed the power   connector was loose"))
+        self.assertIn("Saved for Rack 2 (fan): the power connector was loose", self.sent[-1]["text"])
+        past = rules.tool_past_incidents("rack_02:fan")
+        self.assertEqual(past["times_in_30_days"], 1)
+        self.assertEqual(past["what_people_wrote_that_fixed_it"][0]["note"], "the power connector was loose")
+        rules.alert("rack_02:fan", "rack_02", True, "Rack 2 primary fan fault.")          # it happens again
+        self.assertIn("the power connector was loose", rules.situation("rack_02:fan", "rack_02"))
+        self.assertIn("error", rules.tool_past_incidents('x") |> drop('))
+
+    def test_steps_come_from_the_written_procedures(self):
+        kinds = {k for k in rules.routing.TYPES} - {"rack_power", "underutilised", "report"}
+        for kind in kinds:                                                                 # every real problem has steps
+            self.assertIsNotNone(rules.procedures.find(kind), kind)
+        self.assertIn("Switch off the fan's supply before you touch", rules.procedures.as_text("fan"))
+        self.assertIn("fan", rules.tool_procedure("magic")["error"])
+        rules.handle_telegram_update(msg("/steps mains"))
+        self.assertIn("MAINS POWER LOST", self.sent[-1]["text"])
+        rules.alert("rack_02:fan", "rack_02", True, "Rack 2 primary fan fault.")
+        rules.handle_telegram_update(msg("what should I do?"))                             # no AI key: still useful
+        self.assertIn("You do:", self.sent[-1]["text"])
+
+    def test_fix_notes_require_a_recent_resolution_in_the_same_chat(self):
+        rules.alert("rack_01:fan", "rack_01", True, "Main fan fault.")
+        self.assertIn("no recently resolved alert", rules.save_fix("replaced it", "menna", "100"))
+        rules.alert("rack_01:fan", "rack_01", False, "Main fan recovered.")
+        rules.alert("rack_02:fan", "rack_02", True, "Main fan fault.")
+        self.now += 10
+        rules.alert("rack_02:fan", "rack_02", False, "Main fan recovered.")
+        self.assertIn("Several alerts resolved", rules.save_fix("replaced it", "menna", "100"))
+        self.assertIn("no recent resolution", rules.save_fix("rack_02:fan loose wire", "menna", "300"))
+        self.assertIn("no recent resolution", rules.save_fix("rack_02:fan loose wire", "menna", "100", int(self.now) - 1))
+        self.assertIn("Saved for Rack 2", rules.save_fix("rack_02:fan loose wire", "menna", "100"))
+        self.assertFalse(rules.load_fix_notes("rack_01:fan"))
+
+    def test_follow_up_question_keeps_the_conversation(self):
+        self.use("gemini", [{"candidates": [{"content": {"role": "model", "parts": [{"text": t}]}}]} for t in ("Rack 2 is at 27.6 C.", "Rack 1 is offline.")])
+        rules.handle_telegram_update(msg("how is rack 2?"))
+        rules.handle_telegram_update(msg("and rack 1?"))
+        second = self.requests[1][2]["contents"][0]["parts"][0]["text"]
+        self.assertIn("how is rack 2?", second)
+        self.assertIn("New message: and rack 1?", second)
+
+    def test_group_only_answers_replies_to_its_own_bot_and_allowed_commands(self):
+        rules.TG_CHAT = "-100200"
+        rules.telegram_bot_id, rules.telegram_bot_name = 42, "rackguardg3teambot"
+        seen = []
+        def update(text, chat, kind, reply_to=None):
+            m = {"text": text, "chat": {"id": chat, "type": kind}, "from": {"id": 7, "username": "u"}}
+            if reply_to is not None:
+                m["reply_to_message"] = {"from": {"id": reply_to, "is_bot": True}}
+            rules.handle_telegram_update({"message": m})
+        with patch.object(rules, "answer_question", side_effect=lambda q, chat, roles, by, allow=True: seen.append((q, chat, allow))):
+            update("lunch?", -100200, "supergroup")
+            update("what is that other bot saying?", -100200, "supergroup", reply_to=99)
+            update("what should I do?", -100200, "supergroup", reply_to=42)
+            update("/ask@OtherBot can you help?", -100200, "supergroup")
+            update("is everything ok?", 7, "private")
+            update("how is cooling?", 200, "private")
+            update("/rounds@RackGuardG3TeamBot", -100200, "supergroup")
+            self.assertIn("Is anything blocking the air inlets?", self.sent[-1]["text"])
+            update("/mode low", -100200, "supergroup")
+        self.assertEqual(seen, [("what should I do?", "-100200", False), ("how is cooling?", "200", True)])
+        self.assertIn("/steps fan", self.sent[-1]["text"])
 
     def test_gemini_reads_data_then_offers_a_confirm_button(self):
         rules.alert("rack_02:hot", "rack_02", True, "Rack 2 inlet above 27.0 C. Check airflow at Rack 2.")
@@ -123,9 +219,9 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(rules.ai_jobs.qsize(), 1)
         self.sent.clear()
         rules.incident_summary("power:ac_off", "power", "No AC unit is running.")
-        plain = [m for m in self.sent if m["text"].startswith("INCIDENT SUMMARY")]
+        plain = [m for m in self.sent if m["text"].startswith("WHAT IS HAPPENING")]
         self.assertTrue(plain and all(m["silent"] for m in plain))
-        self.assertIn("power now:", plain[0]["text"])
+        self.assertIn("Now:", plain[0]["text"])
         self.use("gemini", [{"candidates": [{"content": {"role": "model", "parts": [
             {"text": "AC 1 reads 0 RPM, AC 2 2100 RPM.\nPossible cause: AC 1 stopped.\nCheck first: AC 1 power."}]}}]}] * 3)
         self.sent.clear()
@@ -196,7 +292,7 @@ class AgentTest(unittest.TestCase):
         with patch.object(agent, "post_json", side_effect=requests.Timeout()):
             self.sent.clear()
             rules.incident_summary("power:ac_off", "power", "No AC unit is running.")  # model down: plain facts
-        self.assertTrue(self.sent and "power now:" in self.sent[0]["text"])
+        self.assertTrue(self.sent and "Now:" in self.sent[0]["text"])
         while not rules.ai_jobs.full():
             rules.ai_jobs.put_nowait(("x", "power", "x"))
         self.sent.clear()

@@ -2,6 +2,7 @@
 #            role-based Telegram alerts (severity, recipients, escalation, acknowledgement log), daily summary,
 #            monthly KPI report, operator buttons and commands, action log, e-mail
 import json, logging, os, smtplib, ssl, threading, time
+from math import isfinite
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -14,6 +15,7 @@ from influxdb_client.client.write_api import SYNCHRONOUS
 from telemetry import ROOM_ONLY, SIMULATION, object_payload, permitted_node, telemetry, turning
 import routing
 import agent
+import procedures
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("rules")
@@ -332,7 +334,7 @@ def alert(key, node, condition, text, resolved_text=None):
             email(f"{routing.severity(kind).upper()}: {text}")
         log_event(key, node, text, True)
         alert_log(key, "raised", roles)
-        if routing.severity(kind) == routing.CRITICAL:
+        if routing.severity(kind) == routing.CRITICAL or key.endswith(":fan"):
             try:
                 ai_jobs.put_nowait((key, node, text))
             except Full:
@@ -351,7 +353,9 @@ def alert(key, node, condition, text, resolved_text=None):
                 telegram(done, chat=chat, silent=True)
         else:
             for chat, _, _ in routing.deliveries(roles, chats(), languages()):
-                telegram(done, chat=chat)
+                last_resolved.append((str(chat), key, now))
+                telegram(done + f"\nIt took {routing.fmt_duration(now - start)}. "
+                         f"To save what fixed it, send /fixed {key} followed by a few words.", chat=chat)
             email(done)
         log_event(key, node, done, False)
         record = dict(key=key, type=kind, severity=routing.severity(kind), text=text,
@@ -1288,6 +1292,68 @@ def tool_incidents(hours=24):
              ("key", "severity", "text", "start", "by", "response_s", "duration_s", "escalated")} for i in found[-20:]]
 
 
+def tool_procedure(situation):
+    found = procedures.find(str(situation))
+    return found or {"error": "no written steps for this; known: " + ", ".join(sorted(procedures.STEPS))}
+
+
+fix_notes = deque(maxlen=200)         # what people wrote with /fixed (also stored in InfluxDB)
+last_resolved = deque(maxlen=100)     # (recipient chat, incident key, resolution time)
+
+
+def load_fix_notes(key):
+    """[(time text, person, note)], newest first."""
+    try:
+        rows = flux_rows(f'from(bucket: {json.dumps(INFLUX_BUCKET)}) |> range(start: -90d) '
+                         f'|> filter(fn: (r) => r._measurement == "fix_note" and r.rule == {json.dumps(key)}) '
+                         f'|> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")')
+        found = [(r["_time"], r.get("by", ""), r.get("note", "")) for r in rows]
+    except Exception:
+        found = []
+    if not found:
+        found = [(datetime.fromtimestamp(t, timezone.utc), by, note) for k, t, by, note in fix_notes if k == key]
+    return [(t.astimezone(COST_ZONE).strftime("%d %b %H:%M"), by, note) for t, by, note in sorted(found, reverse=True)[:3]]
+
+
+def tool_past_incidents(alert):
+    alert = str(alert)
+    if not alert.replace("_", "").replace(":", "").isalnum():
+        return {"error": "unknown alert"}
+    stop = datetime.fromtimestamp(time.time(), COST_ZONE)
+    same = [i for i in load_incidents(stop - timedelta(days=30), stop) if i["key"] == alert]
+    took = [i["duration_s"] for i in same if i.get("duration_s")]
+    return {"alert": alert, "times_in_30_days": len(same),
+            "average_minutes_to_solve": round(sum(took) / len(took) / 60, 1) if took else None,
+            "what_people_wrote_that_fixed_it": [dict(when=t, by=b, note=n) for t, b, n in load_fix_notes(alert)]}
+
+
+def save_fix(note, by, chat, sent_at=None):
+    now = time.time()
+    recent = {key for recipient, key, resolved in last_resolved
+              if recipient == chat and now - resolved <= 1800
+              and (not isinstance(sent_at, int) or sent_at >= int(resolved))}
+    first, _, rest = " ".join(note.split()).partition(" ")
+    target, _, incident_type = first.partition(":")
+    if incident_type and (target.startswith("rack_") or target in {"room", "power"}):
+        if first not in recent:
+            return "That alert has no recent resolution in this chat. Use the alert key shown in a resolution message."
+        key, note = first, rest
+    elif len(recent) == 1:
+        key, note = next(iter(recent)), (first + " " + rest).strip()
+    elif recent:
+        return "Several alerts resolved here. Use /fixed <alert key> <note>. Recent keys: " + ", ".join(sorted(recent))
+    else:
+        return "There is no recently resolved alert to add a note to in this chat."
+    note = note[:200]
+    if not note:
+        return "Write what fixed it, for example: /fixed the power connector was loose"
+    fix_notes.append((key, now, by, note))
+    write(Point("fix_note").tag("rule", key).field("note", note).field("by", by))
+    log_action(by, f"{key} fixed: {note}")
+    node, _, what = key.partition(":")
+    return f"Saved for {node_label(node)} ({what.replace('_', ' ')}): {note}\nNext time this happens, the team will see it."
+
+
 def tool_kpis(period="this_month"):
     start, stop, label = routing.month_bounds(datetime.fromtimestamp(time.time(), COST_ZONE), period == "last_month")
     k = month_kpis(start, stop)
@@ -1296,7 +1362,8 @@ def tool_kpis(period="this_month"):
     return k
 
 
-TOOLBOX = {"get_status": tool_status, "get_history": tool_history, "list_incidents": tool_incidents, "get_kpis": tool_kpis}
+TOOLBOX = {"get_status": tool_status, "get_history": tool_history, "list_incidents": tool_incidents, "get_kpis": tool_kpis,
+           "get_procedure": tool_procedure, "get_past_incidents": tool_past_incidents}
 # assistant action -> (command body, right needed from COMMAND_ROLES or None, button label)
 AI_ACTIONS = {
     "ack": (lambda a: {"ack": a}, None, "Acknowledge {alert}"),
@@ -1327,20 +1394,104 @@ def incident_context(key, node, text):
     return "\n".join(lines)
 
 
+# What a person should look at first, one line per alert type. Fixed text: it works without the AI.
+FIRST_CHECK = {
+    "fan": "the main fan's power connector, then anything blocking the blades. Switch its supply off before touching it.",
+    "rack_hot": "Is the main fan turning? Is a door open? Then the cooling units.",
+    "ac_failed": "Look at the failed unit's status and fan feedback. Notify the cooling lead.",
+    "no_cooling": "Contact the cooling lead and watch the hottest rack's temperature.",
+    "mains": "Check the reported power status and contact the electrical lead.",
+}
+SUMMARY_DELAY_S = 8        # the backup fan needs a few seconds to start: say what really happened, not what was asked
+
+
+def minutes_to_limit(node):
+    """The predictor's own estimate (minutes until 27 C), or None when there is no fresh one."""
+    try:
+        rows = flux_rows(f'from(bucket: {json.dumps(INFLUX_BUCKET)}) |> range(start: -90s) '
+                         f'|> filter(fn: (r) => r._measurement == "predictions" and r.node == {json.dumps(node)} '
+                         f'and r._field == "eta_overheat_min") |> last()')
+        value = rows[0].get("_value") if rows else None
+        return value if isinstance(value, (int, float)) and isfinite(value) and value >= 0 else None
+    except Exception:
+        return None
+
+
+def situation(key, node):
+    """Three short lines for a person who is not in the room: now, what the system already did, what to check first."""
+    kind = alert_kind.get(key) or routing.alert_type(key)
+    snap = current(time.time())[1]
+    lines = []
+    if node.startswith("rack_"):
+        d = snap.get(node)
+        if d is None:
+            lines.append(f"Now: no fresh readings from {node_label(node)}.")
+        else:
+            inlet, outlet = num(d, "inlet_c"), num(d, "outlet_c")
+            now = [f"air in {inlet:.1f} °C (limit 27 °C)"] if inlet is not None else []
+            if outlet is not None:
+                now.append(f"air out {outlet:.1f} °C")
+            left = minutes_to_limit(node) if inlet is not None and inlet < T_HIGH else None
+            if left is not None:
+                now.append(f"about {left:.0f} min to 27 °C")
+            if now:
+                lines.append(f"Now: {node_label(node)}, " + ", ".join(now) + ".")
+            did = []
+            if d.get("backup_on") == 1:
+                rpm = num(d, "backup_rpm")
+                if rpm is not None and rpm >= BACKUP_OK_RPM and d.get("backup_failed") != 1:
+                    did.append(f"backup fan started ({rpm:.0f} RPM measured)")
+                elif rpm is None and d.get("backup_run") == 1:
+                    did.append("backup fan current detected, rotation unverified")
+                else:
+                    did.append("backup fan switched on, but it is not confirmed running")
+            if snap.get("power"):
+                did.append(f"cooling demand set to {supply_cmd}%")
+            if did:
+                lines.append("The system already did: " + ", ".join(did) + ".")
+    elif node == "power":
+        pw = snap.get("power")
+        if pw is None:
+            lines.append("Now: no fresh readings from the cooling node.")
+        else:
+            running = [f"AC {u}" for u in (1, 2) if unit_turning(pw, u)]
+            now = "fan activity reported by " + " and ".join(running) if running else "no cooling fan feedback"
+            if pw.get("mains_ok") == 0:
+                now += ", mains is lost"
+            lines.append(f"Now: {now}.")
+            hottest = max((t for n, d in snap.items() if n.startswith("rack_")
+                           if (t := num(d, "inlet_c")) is not None), default=None)
+            if hottest is not None:
+                lines.append(f"Hottest rack: {hottest:.1f} °C (limit 27 °C).")
+    if kind in FIRST_CHECK and (kind != "fan" or key.endswith(":fan")):
+        lines.append("Check first: " + FIRST_CHECK[kind])
+    past = load_fix_notes(key)
+    if past:
+        lines.append(f"Last time ({past[0][0]}): {past[0][2]}")
+    lines.append(f"All steps: /steps {procedures.SAME_AS.get(kind, kind)}" if procedures.find(kind) else "")
+    lines = [line for line in lines if line]
+    who = acked.get(key)
+    lines.append(f"In charge: {who}." if who else "Nobody has taken it yet. Press Acknowledge if you are going.")
+    return "\n".join(lines)
+
+
 def incident_summary(key, node, text):
     context = incident_context(key, node, text)
     explained = agent.summarize(context)
     kind = alert_kind.get(key) or routing.alert_type(key)
-    body = (explained + "\n—\n" + context) if explained else context
+    plain = situation(key, node)
+    body = (plain + "\n\nAI explanation:\n" + explained) if explained else plain
     for chat, _, _ in routing.deliveries(routing.recipients(kind), chats(), languages()):
-        telegram(f"INCIDENT SUMMARY · {key}\n{body}", chat=chat, silent=True)
+        telegram(f"WHAT IS HAPPENING · {text.split('. ')[0].rstrip('.')}\n{body}", chat=chat, silent=True)
 
 
 def ai_worker():
     while True:
         key, node, text = ai_jobs.get()
         try:
-            incident_summary(key, node, text)
+            time.sleep(SUMMARY_DELAY_S)
+            if key in active:                    # already over: the "Resolved" message is enough
+                incident_summary(key, node, text)
         except Exception:
             log.exception("Incident summary failed")
 
@@ -1364,9 +1515,29 @@ def handover_text():
     return "\n".join(lines)
 
 
+talks = {}                 # chat -> (time of the last message, [(question, answer), ...]) so people can ask "and rack 1?"
+
+
+def rounds_text():
+    """The walk through the room at the start of a shift: what the sensors say, then what only a person can see and hear."""
+    return (status_text() + "\n\nNow look with your own eyes:\n1. Do the fans turn, with no new noise or smell?\n"
+            "2. Is anything blocking the air inlets?\n3. Are all doors closed?\n4. Do the cables and plugs look secure from the outside?\n"
+            "5. Do the numbers on the screens match this message?\nReport anything strange, even if there is no alert.")
+
+
 def answer_question(question, chat, roles, by, allow_actions=True):
     """Runs in its own thread: model calls take seconds and must not hold up commands or alerts."""
-    text, proposals = agent.ask(question, sorted(routing.ROLES[r] for r in roles), TOOLBOX)
+    if not agent.enabled() and active:             # no AI key or no internet plan: the written steps still help
+        key = min(active, key=lambda k: (routing.severity(alert_kind.get(k) or routing.alert_type(k)) != routing.CRITICAL,
+                                         raised_at.get(k, 0)))
+        kind = alert_kind.get(key) or routing.alert_type(key)
+        node, message = active_details.get(key, (key.split(":")[0], key))
+        telegram(f"{message.split('. ')[0].rstrip('.')}.\n{situation(key, node)}\n\n{procedures.as_text(kind)}", chat=chat)
+        return
+    at, earlier = talks.get(str(chat), (0, []))
+    earlier = earlier[-4:] if time.time() - at < 900 else []
+    text, proposals = agent.ask(question, sorted(routing.ROLES[r] for r in roles), TOOLBOX, earlier)
+    talks[str(chat)] = (time.time(), [*earlier, (question, text)])
     if not allow_actions and proposals:
         text += "\nUse Acknowledge on an alert or ask an authorized operator for controls."
         proposals = []
@@ -1410,27 +1581,41 @@ def confirm_action(token, chat, roles, by):
 
 
 def status_text():
+    """One line per device in plain words. Details stay in the app and on the website."""
     known, snap = current(time.time())
-    lines = [f"{n}: no live readings" for n in sorted(known - snap.keys())]
-    for n in sorted(k for k in snap if k.startswith("rack_")):
-        d = snap[n]
-        names = ["NORMAL", "FAILOVER", "DEGRADED", "RECOVERY"]
-        state = d.get("state")
-        lines.append(f"{n}: {names[state] if isinstance(state, int) and 0 <= state < 4 else '?'}, "
-                     f"inlet {d.get('inlet_c', '?')} C, fan {fan_text(d)}"
-                     + (", backup ON" if d.get("backup_on") == 1 else "") + (", door OPEN" if d.get("door") == 1 else ""))
-    room = snap.get("room")
-    if room:
-        lines.append("Room online. Fresh sensor readings received.")
-        lines.append("DHT22: " + {0: "Sensor fault", 1: "Healthy"}.get(room.get("sensor_ok"), "Unknown"))
-        if room.get("sensor_ok") == 1:
-            lines.append(f"Temperature: {room.get('temperature_c', '?')} °C, humidity: {room.get('humidity_pct', '?')}%")
-        lines.append("Main entrance: " + {0: "Closed", 1: "Open"}.get(room.get("door_open"), "Unknown"))
-        lines.append(f"UART queue including current record: {room.get('queue_len', '?')}")
+    lines = ["RackGuard · " + datetime.fromtimestamp(time.time(), COST_ZONE).strftime("%H:%M")]
+    names = {0: "OK", 1: "PROTECTING ITSELF", 2: "DEGRADED", 3: "recovering"}
+    for n in sorted(k for k in known | set(() if ROOM_ONLY else EXPECTED_RACKS) if k.startswith("rack_")):
+        d = snap.get(n)
+        if d is None:
+            lines.append(f"{node_label(n)}: no live readings")
+            continue
+        inlet = num(d, "inlet_c")
+        lines.append(f"{node_label(n)}: {names.get(d.get('state'), 'state unknown')}, "
+                     + (f"{inlet:.1f} °C" if inlet is not None else "temperature unknown") + f", fan {fan_text(d)}"
+                     + (", backup output on" if d.get("backup_on") == 1 else "") + (", door open" if d.get("door") == 1 else ""))
     pw = snap.get("power")
     if pw:
-        lines.append(f"AC: duty AC {lead}, units on {list(units_now)}, speed {supply_cmd}% ({ac_mode})")
-    lines.append("Active alerts: " + (", ".join(f"{k}{' (ack ' + acked[k] + ')' if k in acked else ''}" for k in sorted(active)) or "none"))
+        on = [f"AC {u}" for u in (1, 2) if unit_turning(pw, u)]
+        lines.append(f"Cooling: {' and '.join(on) + ' report fan activity' if on else 'no fan feedback'}, demand {supply_cmd}% ({ac_mode})"
+                     + (", mains lost" if pw.get("mains_ok") == 0 else ""))
+    elif not ROOM_ONLY:
+        lines.append("Cooling: no live readings")
+    room = snap.get("room")
+    if room:
+        climate = (f"{room.get('temperature_c', '?')} °C, humidity {room.get('humidity_pct', '?')}%"
+                   if room.get("sensor_ok", 1) == 1 else "sensor fault")
+        door = {0: "closed", 1: "open"}.get(room.get("door_open"), "unknown")
+        lines.append(f"Room: {climate}, main door {door}")
+    else:
+        lines.append("Room: no live readings")
+    if active:
+        lines.append("Open alerts:")
+        for k in sorted(active):
+            text = active_details.get(k, ("", k))[1].split(". ")[0].rstrip(".")
+            lines.append(f"- {text} ({'taken by ' + acked[k] if k in acked else 'nobody has taken it'})")
+    else:
+        lines.append("Open alerts: none")
     return "\n".join(lines)
 
 
@@ -1438,7 +1623,8 @@ HELP = ("/status - racks, AC and active alerts\n/ack <alert> - acknowledge\n/ret
         "/keep rack_02 - mark a steady workload (underutilised rack)\n/report - energy report now\n"
         "/summary - daily summary now\n/kpi - KPI report, month to date (/kpi last = previous month)\n"
         "/mode smart|full|low - AC control mode (low = fixed low speed, for the energy test)\n/whoami - the roles of this chat\n"
-        "/handover - shift hand-over summary\n/ask <question> - ask the AI assistant (in a private chat, just type)")
+        "/handover - shift hand-over summary\n/steps fan - written steps for an alert\n"
+        "/fixed <note> - what solved the last alert\n/rounds - checklist for a walk through the room\n/ask <question> - ask the AI assistant (in a private chat, just type)")
 
 # Who may do what from Telegram. Every chat may /status, /ack and /whoami; the rest needs one of these roles.
 COMMAND_ROLES = {
@@ -1457,6 +1643,24 @@ if ROOM_ONLY:
             "/ack <alert> - acknowledge an active alert\n"
             "You can also use the Acknowledge button below an alert.")
 
+telegram_bot_id = None
+telegram_bot_name = ""
+
+
+def load_telegram_identity():
+    global telegram_bot_id, telegram_bot_name
+    try:
+        reply = requests.get(f"https://api.telegram.org/bot{TG_TOKEN}/getMe", timeout=5)
+        reply.raise_for_status()
+        profile = reply.json()
+        if profile.get("ok"):
+            bot = profile["result"]
+            telegram_bot_id = int(bot["id"])
+            telegram_bot_name = bot["username"].casefold()
+    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+        log.warning("Could not verify the Telegram bot identity yet")
+
+
 def handle_telegram_update(update):
     """Process a command or an alert button from a configured chat (NOC or a role chat), within that chat's rights."""
     callback, message = update.get("callback_query"), update.get("message")
@@ -1467,9 +1671,9 @@ def handle_telegram_update(update):
     chat = str(chat_info.get("id"))
     group = chat_info.get("type") in {"group", "supergroup"} or chat.startswith("-")
     roles = roles_of_chat(chat)
+    actor = (callback or message).get("from") or {}
     if not roles:
         return
-    actor = (callback or message).get("from") or {}
     by = actor.get("username") or actor.get("first_name", "operator")
     if callback:
         action, _, argument = callback.get("data", "").partition("|")
@@ -1489,14 +1693,21 @@ def handle_telegram_update(update):
             enqueue(answer_callback, callback["id"])
     else:
         words = (message.get("text") or "").split()
-        command = words[0].split("@")[0].lower() if words else ""
+        first = words[0] if words else ""
+        command, _, addressed_to = first.partition("@")
+        command = command.lower()
+        if command.startswith("/") and addressed_to and telegram_bot_name and addressed_to.casefold() != telegram_bot_name:
+            return
         argument = words[1] if len(words) > 1 else ""
         action = command.lstrip("/")
         if group:
-            if not command.startswith("/"):
-                return
-            if command not in {"/status", "/whoami", "/handover", "/ask", "/ack"}:
-                telegram("Team group: /status, /ask <question>, /handover and alert acknowledgements. "
+            sender = (message.get("reply_to_message") or {}).get("from") or {}
+            to_bot = telegram_bot_id is not None and sender.get("is_bot") is True and sender.get("id") == telegram_bot_id
+            if not command.startswith("/") and not to_bot:
+                return                        # people talking to each other
+            if command.startswith("/") and command not in {"/status", "/whoami", "/handover", "/ask", "/ack", "/steps", "/fixed", "/rounds"}:
+                telegram("/status - everything now\n/ask <question> - or just reply to one of my messages\n/steps fan - what to do\n"
+                         "/fixed <note> - what solved the last alert\n/rounds - checklist for a walk\n/handover - for the next shift\n"
                          "Use the app or an authorized private chat for equipment controls.", chat=chat)
                 return
         if command == "/status":
@@ -1507,6 +1718,15 @@ def handle_telegram_update(update):
             return
         if command == "/handover":
             telegram(handover_text(), chat=chat)
+            return
+        if command == "/steps":
+            telegram(procedures.as_text(argument.lower()), chat=chat)
+            return
+        if command == "/rounds":
+            telegram(rounds_text(), chat=chat)
+            return
+        if command == "/fixed":
+            telegram(save_fix((message.get("text") or "").partition(" ")[2], by, chat, message.get("date")), chat=chat)
             return
         text = (message.get("text") or "").strip()
         if command == "/ask" or (text and not text.startswith("/")):
@@ -1551,6 +1771,8 @@ def telegram_loop():
             result = response.json()
             if not result.get("ok"):
                 raise ValueError("Telegram rejected the polling request")
+            if telegram_bot_id is None:
+                load_telegram_identity()
             for update in result.get("result", []):
                 offset = update["update_id"] + 1
                 handle_telegram_update(update)
