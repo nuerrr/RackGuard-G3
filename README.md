@@ -2,6 +2,11 @@
 
 Two ESP32 racks, an ESP8266 cooling controller and the STM32/ESP8266 Room Sensor feed one Windows backend. Android and Grafana show the same readings. This repository is the team's source of truth.
 
+## Final project documents
+
+- [Technical report](01%20Project%20Documents/RackGuard%20Report.docx)
+- [Presentation](01%20Project%20Documents/RackGuard%20Presentation.pptx)
+
 ## Run the demo on Windows
 
 Use the [setup and verification guide](01%20Project%20Documents/SETUP%20AND%20VERIFICATION.md) to choose the phone simulator, the hardware-free Telegram and Gemini demo, or the live hardware session.

@@ -60,3 +60,6 @@ Thumbs.db
 *.mov
 *.mkv
 *.webm
+
+# Local submission files with student IDs
+/05 Final Submission/
