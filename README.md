@@ -14,6 +14,8 @@ Read the [Update 6 handoff](01%20Project%20Documents/UPDATE%206%20HANDOFF.md) fo
 
 Simulation is tested. The combined physical setup still needs a supervised bench run. Keep Demo Heat and Cost Test closed until the team has checked the hardware protections.
 
+See the [phone and USB troubleshooting guide](01%20Project%20Documents/PHONE%20AND%20USB%20TROUBLESHOOTING.md) for sign-in, missing hardware readings, the Rack 1 USB reader and the Gemini demo.
+
 ## Connect real boards
 
 Read [Live and connections](01%20Project%20Documents/LIVE%20AND%20CONNECTIONS.md) first. Choose one host laptop and keep its project path fixed. After commissioning, use **04 Demo / Start Live USB.cmd** and **Live via USB** on Android. USB connects the phone. The boards reach the laptop through the network.
