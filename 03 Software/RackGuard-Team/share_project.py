@@ -11,7 +11,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 PROJECT = Path(__file__).resolve().parents[2]
 FOLDERS = ("01 Project Documents", "02 Hardware and Firmware", "03 Software", "04 Demo")
 GRAFANA_ASSETS = PROJECT / "03 Software/RackGuard-Team/native/grafana/public/build"
-ROOT_FILES = ("START HERE.txt", "Make Team ZIP.cmd", ".gitignore")
+ROOT_FILES = ("START HERE.txt", "Make Team ZIP.cmd", ".gitignore", "README.md")
 GENERATED_DIRS = {".dart_tool", ".git", ".gradle", ".idea", ".kotlin", ".vscode",
                   "__pycache__", "build", "data", "debug-output", "node_modules"}
 PRIVATE_FILES = {"config.h", "firebase-admin.json", "firebase-defines.json", "firebase.xml",
@@ -19,11 +19,11 @@ PRIVATE_FILES = {"config.h", "firebase-admin.json", "firebase-defines.json", "fi
 PRIVATE_SUFFIXES = {".db", ".jks", ".key", ".keystore", ".log", ".p12", ".pfx", ".pyc",
                     ".sqlite", ".sqlite3", ".zip"}
 STORED_SUFFIXES = {".apk", ".gz", ".jar", ".jpg", ".pdf", ".png", ".woff", ".woff2"}
-TEXT_SUFFIXES = {".cmd", ".cpp", ".dart", ".h", ".ino", ".json", ".md", ".py",
+TEXT_SUFFIXES = {".cmd", ".cpp", ".dart", ".h", ".ino", ".json", ".md", ".ps1", ".py",
                  ".txt", ".xml", ".yaml", ".yml"}
 SECRET_PATTERN = re.compile(
     rb"\b(?:\d{8,13}:[A-Za-z0-9_-]{30,}|AIza[A-Za-z0-9_-]{30,}|"
-    rb"sk-ant-[A-Za-z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{20,})"
+    rb"AQ\.[A-Za-z0-9_~+/=-]{24,}|sk-ant-[A-Za-z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{20,})"
     rb"|-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"
     rb'|["\x27]private_key["\x27]\s*:\s*["\x27](?!["\x27])',
     re.IGNORECASE,

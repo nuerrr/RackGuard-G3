@@ -22,4 +22,6 @@ The USB reader reports actual Rack 1 serial samples. MQTT is still used for equi
 
 Run **04 Demo / Configure Gemini Key.cmd** after the team's Telegram group has been configured. Copy the key from Google AI Studio and paste it in the masked field. The helper keeps the existing group and stores the key in the private local profile after Google accepts it. Start a new Live session with the saved Telegram settings to load the key. Telegram needs a working internet connection from the laptop to its bot API.
 
+To try Gemini in the private Telegram group without hardware, open **04 Demo / Start Telegram Gemini Demo.cmd**. See [Setup and verification](SETUP%20AND%20VERIFICATION.md).
+
 For the local Rack 1 demo, open **04 Demo / Ask Gemini.cmd** while Live USB and the Rack 1 reader are running. This window uses Gemini Flash-Lite by default, with the same locally saved key. When you click **Ask Gemini**, it sends the question and a fresh Rack 1 USB sample when available to Google. This window has no equipment controls and works separately from Telegram.

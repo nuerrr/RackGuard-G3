@@ -8,6 +8,7 @@
 # the rest of RackGuard works exactly the same; only the assistant answers that it is not available.
 import json, logging, os, threading, time
 from collections import deque
+from unicodedata import name as character_name
 
 import requests
 
@@ -15,7 +16,7 @@ log = logging.getLogger("rules")
 
 PROVIDER = os.getenv("AI_PROVIDER", "").strip().lower()          # gemini | anthropic | "" (off)
 API_KEY = os.getenv("AI_API_KEY", "")
-MODEL = os.getenv("AI_MODEL", "") or {"gemini": "gemini-flash-latest", "anthropic": "claude-haiku-5-5"}.get(PROVIDER, "")
+MODEL = os.getenv("AI_MODEL", "") or {"gemini": "gemini-flash-lite-latest", "anthropic": "claude-haiku-5-5"}.get(PROVIDER, "")
 MAX_CALLS_PER_HOUR = int(os.getenv("AI_MAX_CALLS_PER_HOUR", "60"))  # cost guard
 TIMEOUT_S = float(os.getenv("AI_TIMEOUT_S", "30"))
 MAX_TOOL_ROUNDS = 5
@@ -85,16 +86,20 @@ def allow_call(now=None):
 
 
 def post_json(url, headers, body):
-    r = requests.post(url, headers=headers, data=json.dumps(body), timeout=TIMEOUT_S)
-    r.raise_for_status()
-    return r.json()
+    response = requests.post(url, headers=headers, json=body, timeout=TIMEOUT_S)
+    if PROVIDER == "gemini" and response.status_code in {502, 503, 504}:
+        log.info("Gemini temporarily unavailable (HTTP %s), retrying once", response.status_code)
+        time.sleep(2)
+        response = requests.post(url, headers=headers, json=body, timeout=TIMEOUT_S)
+    response.raise_for_status()
+    return response.json()
 
 
 # ---------- providers: one neutral history, two wire formats ----------
 
-def gemini_tools():
+def gemini_tools(tools):
     out = []
-    for name, desc, props, req in TOOLS:
+    for name, desc, props, req in tools:
         d = {"name": name, "description": desc}
         if props:
             d["parameters"] = {"type": "object", "properties": props}
@@ -104,14 +109,15 @@ def gemini_tools():
     return [{"functionDeclarations": out}]
 
 
-def anthropic_tools():
+def anthropic_tools(tools):
     return [{"name": n, "description": d, "input_schema": {"type": "object", "properties": p, "required": r}}
-            for n, d, p, r in TOOLS]
+            for n, d, p, r in tools]
 
 
-def call_model(system, history):
+def call_model(system, history, *, tool_names=None):
     """history: [{"role": "user", "text"}, {"role": "assistant", "raw"}, {"role": "tool", "results": [(id, name, result)]}]
     Returns {"text": str, "calls": [(id, name, args)], "raw": provider content to append}."""
+    tools = TOOLS if tool_names is None else [tool for tool in TOOLS if tool[0] in tool_names]
     if PROVIDER == "gemini":
         contents = []
         for h in history:
@@ -130,7 +136,7 @@ def call_model(system, history):
         data = post_json(f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent",
                          {"x-goog-api-key": API_KEY, "Content-Type": "application/json"},
                          {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
-                          "tools": gemini_tools(), "generationConfig": {"temperature": 0.2}})
+                          "tools": gemini_tools(tools), "generationConfig": {"temperature": 0.2}})
         content = ((data.get("candidates") or [{}])[0].get("content")) or {"role": "model", "parts": []}
         text = "".join(p.get("text", "") for p in content.get("parts", []) if not p.get("thought"))
         found = [(p["functionCall"].get("id"), p["functionCall"]["name"], p["functionCall"].get("args") or {})
@@ -148,7 +154,7 @@ def call_model(system, history):
                 for cid, _, result in h["results"]]})
     data = post_json("https://api.anthropic.com/v1/messages",
                      {"x-api-key": API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-                     {"model": MODEL, "max_tokens": 800, "system": system, "messages": messages, "tools": anthropic_tools()})
+                     {"model": MODEL, "max_tokens": 800, "system": system, "messages": messages, "tools": anthropic_tools(tools)})
     blocks = data.get("content") or []
     text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
     found = [(b.get("id"), b.get("name"), b.get("input") or {}) for b in blocks if b.get("type") == "tool_use"]
@@ -157,7 +163,18 @@ def call_model(system, history):
 
 # ---------- the agent loop ----------
 
-def ask(question, roles, toolbox, earlier=()):
+def uses_arabic(text):
+    return any(character_name(char, "").startswith("ARABIC LETTER") for char in text)
+
+
+def matches_reply_script(text, arabic):
+    scripts = {character_name(char, "").split(" ")[0] for char in text if char.isalpha()}
+    if arabic:
+        return "ARABIC" in scripts and scripts <= {"ARABIC", "LATIN"}
+    return "LATIN" in scripts and scripts <= {"LATIN"}
+
+
+def ask(question, roles, toolbox, earlier=(), *, system_prompt=None, tool_names=None):
     """Answer one question. toolbox: dict name -> callable(**args) returning JSON-able data.
     Returns (text, proposals). proposals: list of {"action", "alert"} for Confirm buttons."""
     if not enabled():
@@ -165,15 +182,28 @@ def ask(question, roles, toolbox, earlier=()):
                 "Everything else works; send /help for the commands.", [])
     if not allow_call():
         return ("The assistant has reached its hourly limit. Use /status or the dashboards.", [])
-    system = SYSTEM.format(roles=", ".join(roles) or "operations")
+    arabic = uses_arabic(question)
+    language = "Arabic (Egyptian Arabic when requested)" if arabic else "English"
+    system = (system_prompt or SYSTEM).format(roles=", ".join(roles) or "operations")
+    system += f"\nRespond in {language} even when older messages or tool content use another language. Use plain text."
+    retried_language = False
     talk = "".join(f"Person: {q[:300]}\nYou: {a[:600]}\n" for q, a in earlier)
     history = [{"role": "user", "text": (f"Earlier in this chat:\n{talk}\nNew message: " if talk else "") + question[:1500]}]
     proposals = []
     try:
         for _ in range(MAX_TOOL_ROUNDS):
-            reply = call_model(system, history)
+            reply = (call_model(system, history) if tool_names is None
+                     else call_model(system, history, tool_names=tool_names))
             if not reply["calls"]:
-                return (reply["text"] or "No answer.")[:3500], proposals
+                answer = reply["text"]
+                if matches_reply_script(answer, arabic):
+                    return answer.replace("**", "").replace(chr(96), "")[:3500], proposals
+                if not retried_language:
+                    retried_language = True
+                    system += f"\nRetry in {language}. The previous reply was blank or used the wrong writing system."
+                    continue
+                return ("حاول إرسال السؤال مرة أخرى." if arabic
+                        else "The assistant did not return an English reply. Please try again."), []
             history.append({"role": "assistant", "raw": reply["raw"]})
             results = []
             for cid, name, args in reply["calls"]:

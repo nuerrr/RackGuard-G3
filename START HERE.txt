@@ -2,6 +2,14 @@ RACKGUARD TEAM PROJECT  |  APP 1.5.2  |  UPDATE 6
 
 Use this folder for future edits, testing and sharing.
 
+TRY TELEGRAM AND GEMINI WITHOUT HARDWARE
+1. Run 04 Demo > Configure Telegram Group.cmd to link your private group.
+2. Run 04 Demo > Configure Gemini Key.cmd and verify your key.
+3. Stop any other session using that bot. Run Start Telegram Gemini Demo.cmd.
+4. Use the addressed commands printed by the launcher in your Telegram group.
+   See 01 Project Documents > SETUP AND VERIFICATION.md for video questions.
+   The demo runs for 15 minutes or 10 replies, with no live hardware data.
+
 RUN THE PHONE DEMO
 1. Install 04 Demo > RackGuard-1.5.2.apk on Android.
 2. Plug in the phone with a USB data cable. Enable USB debugging and tap
